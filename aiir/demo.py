@@ -298,15 +298,18 @@ def write_files(directory: Path = DATA_DIR) -> list[Path]:
     return out
 
 
-def load_demo(store: Any, name: str = "Demo") -> dict[str, Any]:
-    """Create (or reuse) the demo project, ingest the scenarios, analyse them and open the incidents."""
+def load_demo(store: Any, name: str = "Demo", client: Any = None, model: str = "claude-opus-5-5") -> dict[str, Any]:
+    """Create (or reuse) the demo project, ingest the scenarios, analyse them and open the incidents.
+
+    With a client, decisions are extracted by Claude; without one, by heuristics.
+    """
     from .analysis import analyze_pending
     from .ingest import ingest_file
 
     project = store.project_by_name(name) or store.create_project(name)
     for fname, make in FILES.items():
         ingest_file(store, project["id"], make().encode(), fname)
-    analyze_pending(store, project["id"])
+    analyze_pending(store, project["id"], client, model)
     existing = {i["title"] for i in store.list_incidents(project["id"])}
     for inc in INCIDENTS:
         if inc["title"] not in existing:

@@ -101,7 +101,7 @@ def cmd_demo(args: argparse.Namespace) -> None:
     from .demo import load_demo
 
     store = _store()
-    p = load_demo(store)
+    p = load_demo(store, client=_client(args), model=load_settings().anthropic_model)
     print(f"Demo project {p['id']} loaded with {len(store.list_sessions(p['id']))} sessions and "
           f"{len(store.list_incidents(p['id']))} incidents.")
     for i in store.list_incidents(p["id"]):
@@ -144,6 +144,7 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(fn=cmd_investigate)
 
     s = sub.add_parser("demo", help="load the demo project")
+    s.add_argument("--offline", action="store_true", help="use heuristics even if an API key is set")
     s.set_defaults(fn=cmd_demo)
 
     args = ap.parse_args(argv)

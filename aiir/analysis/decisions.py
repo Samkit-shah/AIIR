@@ -187,18 +187,28 @@ def extract_with_claude(events: list[dict[str, Any]], client: Any, model: str) -
     valid_ids = {e["id"] for e in events}
     by_id = {e["id"]: e for e in events}
     out: list[dict[str, Any]] = []
+    # Session transcripts under investigation are full of leaked secrets, injected
+    # instructions and exploit-shaped code, which can trip a safety classifier.
+    # Server-side fallbacks keep extraction from silently dropping to heuristics.
+    from ..agent.investigator import _fallback_kwargs
+
+    extra = _fallback_kwargs(model)
+    api = client.beta.messages if extra else client.messages
     for part in chunk(events):
         transcript = render(part)
-        response = client.messages.create(
+        response = api.create(
             model=model,
             max_tokens=16000,
             thinking={"type": "adaptive"},
             output_config={"effort": "medium", "format": {"type": "json_schema", "schema": DECISION_SCHEMA}},
             system=EXTRACT_SYSTEM,
             messages=[{"role": "user", "content": f"<transcript>\n{transcript}\n</transcript>\n\nList the decisions."}],
+            **extra,
         )
         if response.stop_reason == "refusal":
-            log.warning("decision extraction refused; falling back to heuristics for this chunk")
+            details = getattr(response, "stop_details", None)
+            log.warning("decision extraction refused (%s); falling back to heuristics for this chunk",
+                        getattr(details, "category", None) or "no category")
             out.extend(extract_heuristic(part))
             continue
         text = next((b.text for b in response.content if b.type == "text"), "{}")

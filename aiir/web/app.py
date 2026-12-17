@@ -143,7 +143,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
 
     @app.post("/demo")
     def demo() -> RedirectResponse:
-        p = load_demo(store)
+        p = load_demo(store, client=_client(None), model=settings.anthropic_model)
         return RedirectResponse(f"/p/{p['id']}", status_code=303)
 
     @app.get("/p/{pid}", response_class=HTMLResponse)
