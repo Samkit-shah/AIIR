@@ -12,6 +12,8 @@ AIIR ingests telemetry and transcripts from Claude-based agents, finds the decis
  Any agent (AIIR JSONL) ─────────────────────┘
 ```
 
+**Full explainer:** [docs/explainer.html](docs/explainer.html) covers why AIIR exists, how it works and how it was built, with diagrams of the pipeline, storage and investigator loop and an interactive walk-through of a demo incident. GitHub shows HTML as source, so download it or open it from a local clone in a browser.
+
 ## What it does
 
 * **Connects telemetry.** A per-project OTLP/HTTP endpoint that the Claude Console (API and Managed Agents tracing) and Claude Code can send to, plus uploads for session transcripts, claude.ai exports and OTLP files.
