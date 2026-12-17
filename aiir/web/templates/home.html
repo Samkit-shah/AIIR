@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Projects{% endblock %}
+{% block content %}
+<h1>Incident response for AI agents</h1>
+<p class="muted">Connect Claude telemetry or upload agent sessions. AIIR finds the decisions inside them, and when something goes wrong it traces the incident back to the human or agent decision that caused it.</p>
+
+<div class="grid">
+  <div class="card">
+    <h3>New project</h3>
+    <form method="post" action="/projects">
+      <input type="text" name="name" placeholder="e.g. Checkout team agents" required>
+      <div class="row" style="margin-top:.6rem"><button type="submit">Create</button></div>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Try the demo</h3>
+    <p class="small muted">Loads three realistic incidents: a multi-agent build that shipped an unauthenticated admin endpoint, an agent shortcut that caused SQL injection, and a Managed Agents prompt injection that leaked a token.</p>
+    <form method="post" action="/demo"><button type="submit" class="secondary">Load demo project</button></form>
+  </div>
+</div>
+
+<h2>Projects</h2>
+{% if projects %}
+<table>
+  <tr><th>Name</th><th>Sessions</th><th>Findings</th><th>Incidents</th><th>Created</th></tr>
+  {% for p in projects %}
+  <tr><td><a href="/p/{{ p.id }}">{{ p.name }}</a></td><td>{{ p.session_count }}</td><td>{{ p.finding_count }}</td>
+      <td>{{ p.incident_count }}</td><td class="muted small">{{ p.created_at[:16].replace('T', ' ') }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No projects yet.</p>{% endif %}
+{% endblock %}

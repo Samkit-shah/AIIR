@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ incident.title }}{% endblock %}
+{% block head %}{% if incident.status in ['queued', 'running'] %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block content %}
+<p class="small"><a href="/p/{{ project.id }}">← {{ project.name }}</a></p>
+<h1>{{ incident.title }}</h1>
+<div class="card"><div class="small muted">Reported {{ incident.created_at[:16].replace('T',' ') }}</div><div style="white-space:pre-wrap">{{ incident.description }}</div></div>
+
+{% if incident.status in ['queued', 'running', 'open'] and not report %}
+  <div class="notice">{% if incident.status == 'open' %}Not investigated yet.{% else %}Investigating… this page refreshes on its own. A full Claude investigation usually takes one to three minutes.{% endif %}</div>
+{% endif %}
+{% if incident.status == 'failed' %}<div class="notice"><b>Investigation failed:</b> {{ incident.error }}</div>{% endif %}
+
+<form method="post" action="/p/{{ project.id }}/incidents/{{ incident.id }}/run" class="row" style="margin:.5rem 0 1rem">
+  <input type="password" name="api_key" autocomplete="off" placeholder="Optional Anthropic API key for this run" style="max-width:360px">
+  <button type="submit" class="secondary">{% if report %}Re-run investigation{% else %}Run investigation{% endif %}</button>
+  {% if report %}<a class="btn secondary" href="/p/{{ project.id }}/incidents/{{ incident.id }}/report.md">Download Markdown</a>{% endif %}
+</form>
+
+{% macro evlink(eid) %}{% if eid and events.get(eid) %}<a class="small" href="/p/{{ project.id }}/sessions/{{ events[eid].session_id }}#e{{ eid }}">e{{ eid }}</a>{% elif eid %}<span class="small muted">e{{ eid }}</span>{% endif %}{% endmacro %}
+
+{% if report %}
+<div class="row"><span class="pill sev-{{ report.severity }}">{{ report.severity }}</span>
+  <span class="small muted">confidence: {{ report.confidence }} · mode: {{ incident.mode }}</span></div>
+<h2>Summary</h2>
+<p>{{ report.summary }}</p>
+
+<h2>Root-cause decisions</h2>
+{% for rc in report.root_cause_decisions %}
+<div class="card root">
+  <div><b>{{ rc.actor }}</b> {{ evlink(rc.event_id) }}{% if rc.decision_id %} <span class="small muted">d{{ rc.decision_id }}</span>{% endif %}</div>
+  <p style="margin:.3rem 0"><b>Decided:</b> {{ rc.decision }}</p>
+  <p style="margin:.3rem 0"><b>Flawed assumption:</b> {{ rc.flawed_assumption }}</p>
+  <p style="margin:.3rem 0"><b>Counterfactual:</b> {{ rc.counterfactual }}</p>
+</div>
+{% else %}<p class="muted">None identified.</p>{% endfor %}
+
+<h2>How it happened</h2>
+<ol class="chain">
+{% for st in report.causal_chain %}
+  <li><b>{{ st.actor }}</b> {{ evlink(st.event_id) }}<div>{{ st.what }}</div><div class="small muted">{{ st.why_it_mattered }}</div></li>
+{% endfor %}
+</ol>
+
+<div class="grid">
+  <div class="card"><h3>Fix now</h3><ul>{% for x in report.remediation.immediate %}<li>{{ x }}</li>{% endfor %}</ul>
+    <h3>Code fixes</h3><ul>{% for x in report.remediation.code_fix %}<li>{{ x }}</li>{% endfor %}</ul></div>
+  <div class="card"><h3>Stop agents repeating it</h3><ul>{% for x in report.remediation.process_fixes %}<li>{{ x }}</li>{% endfor %}</ul>
+    <h3>Detection</h3><ul>{% for x in report.remediation.detection %}<li>{{ x }}</li>{% endfor %}</ul></div>
+</div>
+
+<h2>Blast radius</h2><p>{{ report.blast_radius }}</p>
+{% if report.contributing_factors %}<h2>Contributing factors</h2><ul>{% for x in report.contributing_factors %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+
+<h2>Timeline</h2>
+<table>{% for t in report.timeline %}<tr><td class="small muted" style="white-space:nowrap">{{ t.ts[:19].replace('T',' ') }}</td><td>{{ evlink(t.event_id) }}</td><td>{{ t.description }}</td></tr>{% endfor %}</table>
+
+{% if report.open_questions %}<h2>Open questions</h2><ul>{% for x in report.open_questions %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
+{% endblock %}

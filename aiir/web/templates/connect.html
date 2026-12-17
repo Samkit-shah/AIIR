@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Connect · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>Connect telemetry to {{ project.name }}</h1>
+
+{% if upload_results %}
+<div class="card">
+  <h3>Upload results</h3>
+  <table>
+    <tr><th>File</th><th>Format</th><th>Sessions</th><th>New events</th></tr>
+    {% for r in upload_results %}
+    <tr><td>{{ r.file }}</td>
+      {% if r.error %}<td colspan="3" class="sev-high">{{ r.error }}</td>
+      {% else %}<td>{{ r.format }}</td><td>{{ r.sessions }}</td><td>{{ r.events }}</td>{% endif %}</tr>
+    {% endfor %}
+  </table>
+  <p><a class="btn" href="/p/{{ project.id }}">Go to project</a></p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Your ingest token</h3>
+  <pre>{{ project.ingest_token }}</pre>
+  <p class="small muted">Anyone with this token can send data to this project. Treat it like a password.</p>
+</div>
+
+<h2>1. Upload a session (quickest)</h2>
+<form class="card" method="post" action="/p/{{ project.id }}/upload" enctype="multipart/form-data">
+  <input type="file" name="files" multiple required>
+  <div class="row" style="margin-top:.6rem"><button type="submit">Upload</button></div>
+  <p class="small muted">Supported files:</p>
+  <ul class="small">
+    <li><b>Claude Code session transcripts</b>: <code>~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>. These are the richest source: every prompt, agent message, subagent hand-off and tool call.</li>
+    <li><b>claude.ai chats</b>: Settings → Privacy → Export data, then upload <code>conversations.json</code>. claude.ai has no live telemetry feed, so the export is the only route.</li>
+    <li><b>OTLP files</b>: trace or log exports as OTLP JSON, JSON lines (the collector file exporter), or protobuf.</li>
+    <li><b>AIIR JSONL</b> for any other agent framework: one event per line, <code>{"session","ts","kind","actor","agent","name","text","data"}</code>.</li>
+  </ul>
+</form>
+
+<h2>2. Claude API and Managed Agents (live traces)</h2>
+<div class="card">
+  <ol>
+    <li>In the <a href="https://platform.claude.com/settings/opentelemetry" target="_blank" rel="noopener">Claude Console → Settings → OpenTelemetry</a>, choose <b>Add destination</b> and provider <b>Custom</b>. You need the admin role.</li>
+    <li><b>OTLP endpoint URL</b>: <pre>{{ base }}/otlp/{{ project.id }}</pre> (the Console appends <code>/v1/traces</code>).</li>
+    <li><b>Request headers</b>: <code>Authorization</code> = <code>Bearer {{ project.ingest_token }}</code></li>
+    <li><b>Span content</b>: choose <b>Full content</b>. Decision-level root cause needs prompts, agent messages and tool arguments; metadata only gives timing.</li>
+    <li>Click <b>Send test</b>, then check that Delivery shows Healthy.</li>
+  </ol>
+  <p class="small muted">The Console only delivers to a public HTTPS URL on port 443 with a hostname. For a local install, put a tunnel in front (for example <code>cloudflared tunnel --url http://localhost:8000</code>) and set <code>AIIR_PUBLIC_URL</code>.</p>
+</div>
+
+<h2>3. Claude Code and the Agent SDK (live events and traces)</h2>
+<div class="card">
+  <p>Set these in your shell, in <code>~/.claude/settings.json</code> under <code>"env"</code>, or in managed settings. Claude Code ignores OTEL variables in a repository's <code>.claude/settings.json</code>.</p>
+<pre>export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_METRICS_EXPORTER=none
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT={{ base }}/otlp/{{ project.id }}
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer {{ project.ingest_token }}"
+# Content is off by default. Turn it on so decisions are visible:
+export OTEL_LOG_USER_PROMPTS=1
+export OTEL_LOG_ASSISTANT_RESPONSES=1
+export OTEL_LOG_TOOL_DETAILS=1
+# Optional, beta: spans with tool output
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOG_TOOL_CONTENT=1</pre>
+  <p class="small muted">Live telemetry carries prompts, responses, tool calls and approvals, but less of the agent's reasoning between tool calls than a transcript. For the deepest analysis, also upload the session transcript after an incident.</p>
+</div>
+{% endblock %}

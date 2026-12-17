@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}AIIR{% endblock %} · AIIR</title>
+  <link rel="stylesheet" href="/static/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">AI<span>IR</span></a>
+  <nav>
+    <a href="/">Projects</a>
+    {% if project %}<a href="/p/{{ project.id }}">{{ project.name }}</a>
+    <a href="/p/{{ project.id }}/connect">Connect</a>
+    <a href="/p/{{ project.id }}/incidents/new">New incident</a>{% endif %}
+  </nav>
+  <span class="llm">{% if llm_enabled() %}Claude: {{ model }}{% else %}Heuristic mode (no API key on server){% endif %}</span>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer>AIIR {{ version }} · decision-level incident response for AI agents</footer>
+</body>
+</html>

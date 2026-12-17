@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}New incident{% endblock %}
+{% block content %}
+<h1>Investigate an incident</h1>
+<p class="muted">Describe what went wrong and anything you know: affected endpoints, files, values, dates. The investigator searches every session in <b>{{ project.name }}</b> and traces the incident back to the decisions that caused it.</p>
+<form method="post" action="/p/{{ project.id }}/incidents" class="card">
+  <label for="title">Title</label>
+  <input id="title" type="text" name="title" required placeholder="e.g. Customer data exposed through /api/admin/export">
+  <label for="description">What happened</label>
+  <textarea id="description" name="description" required placeholder="Symptoms, timeline, affected artifacts, and the question you want answered."></textarea>
+  <label for="api_key">Anthropic API key (optional)</label>
+  <input id="api_key" type="password" name="api_key" autocomplete="off" placeholder="sk-ant-… used for this investigation only, never stored">
+  <p class="small muted">{% if llm_enabled() %}The server already has a key; leave this empty to use it.{% else %}Without a key the investigation runs in heuristic mode, which is much weaker.{% endif %} Your key is sent to Anthropic for this run and kept only in memory.</p>
+  <div class="row" style="margin-top:.8rem"><button type="submit">Start investigation</button></div>
+</form>
+{% endblock %}

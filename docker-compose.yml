@@ -1,0 +1,32 @@
+# Local:      docker compose up --build        -> http://localhost:8000
+# With HTTPS: set AIIR_DOMAIN and run with the "https" profile:
+#             AIIR_DOMAIN=aiir.example.com docker compose --profile https up -d
+services:
+  aiir:
+    build: .
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AIIR_MODEL: ${AIIR_MODEL:-claude-opus-5-5}
+      AIIR_PUBLIC_URL: ${AIIR_PUBLIC_URL:-http://localhost:8000}
+      AIIR_ADMIN_PASSWORD: ${AIIR_ADMIN_PASSWORD:-}
+    volumes:
+      - aiir-data:/data
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2
+    command: caddy reverse-proxy --from ${AIIR_DOMAIN:-localhost} --to aiir:8000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on: [aiir]
+    restart: unless-stopped
+
+volumes:
+  aiir-data:
+  caddy-data:
