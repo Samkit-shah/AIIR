@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from ..db import Store
+from .progress import Progress, silent
 
 STOP = set("""a an and are as at be by for from has have how in into is it its of on or that the this to was were with
 which who why what when where incident our we they their them via after before during there been being than then""".split())
@@ -32,13 +33,18 @@ def _score(text: str, terms: list[str]) -> float:
     return sum((2.0 if ("/" in t or "_" in t or "." in t) else 1.0) for t in terms if t in low)
 
 
-def investigate_offline(store: Store, project_id: int, incident: dict[str, Any]) -> dict[str, Any]:
+def investigate_offline(store: Store, project_id: int, incident: dict[str, Any],
+                        progress: Progress | None = None) -> dict[str, Any]:
+    say = progress or silent
     terms = _terms(incident["title"] + " " + incident["description"])
+    say("tool", "Pulling search terms from the incident: " + ", ".join(terms[:12]))
     events: list[dict[str, Any]] = []
     for s in store.list_sessions(project_id):
         events.extend(store.events_for_session(s["id"]))
     findings = store.findings_for_project(project_id)
     finding_events = {f["event_id"]: f for f in findings}
+    say("result", f"{len(events)} events and {len(findings)} detector findings to search")
+    say("tool", "Scoring every event against the incident to find the symptom")
 
     # 1. The symptom: the strongest-matching tool call (or finding) for the incident terms.
     scored = []
@@ -55,10 +61,14 @@ def investigate_offline(store: Store, project_id: int, incident: dict[str, Any])
         if s > 0:
             scored.append((s, ev))
     if not scored:
+        say("result", "No events match the incident description")
         return _empty_report(incident, "No events in this project match the incident description.")
     scored.sort(key=lambda x: (-x[0], x[1]["ts"]))
     symptom = scored[0][1]
     session_id = symptom["session_id"]
+    say("result", f"Closest match: e{symptom['id']} in session {session_id} "
+                  f"({symptom.get('name') or symptom['kind']}: {' '.join((symptom.get('text') or '').split())[:100]})")
+    say("tool", "Walking back through earlier decisions that share its terms or artifacts")
 
     # 2. Candidate decisions: earlier decisions in the same project that share terms or artifacts.
     symptom_blob = f"{symptom.get('text') or ''} {symptom.get('data')}".lower()
@@ -88,6 +98,8 @@ def investigate_offline(store: Store, project_id: int, incident: dict[str, Any])
     best_score = candidates[0][0] if candidates else 0
     roots = [d for s, d in candidates if s >= best_score * 0.6 and d.get("assumptions")] or [d for _, d in candidates[:1]]
     roots = sorted(roots, key=lambda d: d.get("ts") or "")[:2]
+    say("result", f"{len(candidates)} related decisions; root cause candidate: "
+                  + (f"d{roots[0]['id']} \"{roots[0]['summary'][:100]}\"" if roots else "none"))
 
     def actor(d: dict[str, Any]) -> str:
         return "human" if d["actor"] == "human" else (d.get("agent") or "agent")

@@ -83,7 +83,7 @@ def cmd_investigate(args: argparse.Namespace) -> None:
     from .agent import run_incident
     from .agent.report import to_markdown
 
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")  # progress is echoed below
     store = _store()
     p = _project(store, args.project)
     if args.incident:
@@ -92,7 +92,10 @@ def cmd_investigate(args: argparse.Namespace) -> None:
         if not args.title or not args.description:
             sys.exit("Give --incident ID, or --title and --description for a new incident.")
         iid = store.create_incident(p["id"], args.title, args.description)
-    report = run_incident(store, iid, _client(args), load_settings().anthropic_model)
+    store.clear_incident_log(iid)
+    marks = {"step": "==", "think": "..", "note": "  ", "tool": " >", "result": " <", "done": "OK", "error": "!!"}
+    report = run_incident(store, iid, _client(args), load_settings().anthropic_model,
+                          echo=lambda kind, text: print(f"{marks.get(kind, '  ')} {text}", file=sys.stderr, flush=True))
     inc = store.get_incident(iid)
     print(json.dumps(report, indent=2) if args.json else to_markdown(inc, report))
 

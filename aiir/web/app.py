@@ -221,6 +221,11 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         return None
 
     def _start(incident_id: int, client: Any) -> None:
+        store.update_incident(incident_id, status="queued", error=None)
+        store.clear_incident_log(incident_id)
+        store.add_incident_log(incident_id, "step", "Queued: waiting for a free investigator"
+                               + ("" if client is not None else " (offline mode, no Anthropic key)"))
+
         def job() -> None:
             try:
                 run_incident(store, incident_id, client, settings.anthropic_model)
@@ -234,7 +239,6 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                         api_key: str = Form("")) -> RedirectResponse:
         project_or_404(pid)
         iid = store.create_incident(pid, title.strip()[:200], description.strip()[:8000])
-        store.update_incident(iid, status="queued")
         _start(iid, _client(api_key))
         return RedirectResponse(f"/p/{pid}/incidents/{iid}", status_code=303)
 
@@ -243,7 +247,6 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         inc = store.get_incident(iid)
         if not inc or inc["project_id"] != pid:
             raise HTTPException(404, "incident not found")
-        store.update_incident(iid, status="queued", error=None)
         _start(iid, _client(api_key))
         return RedirectResponse(f"/p/{pid}/incidents/{iid}", status_code=303)
 
@@ -262,7 +265,16 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                 ev = store.get_event(eid)
                 if ev and ev["project_id"] == pid:
                     events[eid] = ev
-        return page(request, "incident.html", project=p, incident=inc, report=report, events=events)
+        return page(request, "incident.html", project=p, incident=inc, report=report, events=events,
+                    log_entries=store.incident_log(iid))
+
+    @app.get("/p/{pid}/incidents/{iid}/log")
+    def incident_log(pid: int, iid: int, after: int = 0) -> JSONResponse:
+        """Live investigation log: entries after ``after`` plus the run's status, for the page to poll."""
+        inc = store.get_incident(iid)
+        if not inc or inc["project_id"] != pid:
+            raise HTTPException(404, "incident not found")
+        return JSONResponse({"status": inc["status"], "entries": store.incident_log(iid, after)})
 
     @app.get("/p/{pid}/incidents/{iid}/report.md")
     def incident_md(pid: int, iid: int) -> PlainTextResponse:

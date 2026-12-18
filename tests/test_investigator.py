@@ -70,3 +70,23 @@ def test_investigator_runs_tools_then_submits(store):
     assert "planner" in results[0]["content"]
     inc = store.get_incident(iid)
     assert inc["status"] == "done" and inc["mode"] == "claude"
+    # Every step lands in the live log, in plain words, ending with the report.
+    lines = store.incident_log(iid)
+    kinds = [e["kind"] for e in lines]
+    texts = " | ".join(e["text"] for e in lines)
+    assert "Tracing everything that touched /api/admin/export" in texts
+    assert kinds.count("tool") == 2 and kinds.count("result") == 2 and "think" in kinds
+    assert kinds[-1] == "done" and "severity high" in lines[-1]["text"]
+    assert store.incident_log(iid, after_id=lines[-2]["id"]) == [lines[-1]]
+
+
+def test_failed_run_is_logged(store):
+    p = load_demo(store)
+    iid = store.list_incidents(p["id"])[-1]["id"]
+    client = FakeClient([SimpleNamespace(stop_reason="refusal", content=[])])
+    try:
+        run_incident(store, iid, client, "claude-opus-5-5")
+    except RuntimeError:
+        pass
+    last = store.incident_log(iid)[-1]
+    assert last["kind"] == "error" and "refusal" in last["text"]

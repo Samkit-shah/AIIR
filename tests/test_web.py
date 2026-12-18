@@ -54,7 +54,13 @@ def test_incident_flow_offline(store, settings):
         time.sleep(0.1)
     assert store.get_incident(iid)["status"] == "done"
     page = c.get(f"/p/{pid}/incidents/{iid}").text
-    assert "Root-cause decisions" in page
+    assert "Root-cause decisions" in page and "Investigation log" in page
+    log = c.get(f"/p/{pid}/incidents/{iid}/log").json()
+    assert log["status"] == "done"
+    assert log["entries"][0]["text"].startswith("Queued") and log["entries"][-1]["kind"] == "done"
+    assert any("Closest match" in e["text"] for e in log["entries"])
+    assert c.get(f"/p/{pid}/incidents/{iid}/log?after={log['entries'][-1]['id']}").json()["entries"] == []
+    assert c.get(f"/p/{pid}/incidents/99999/log").status_code == 404
     md = c.get(f"/p/{pid}/incidents/{iid}/report.md")
     assert md.status_code == 200 and md.text.startswith("# Incident report")
 

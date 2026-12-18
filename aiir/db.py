@@ -94,6 +94,14 @@ CREATE TABLE IF NOT EXISTS incidents (
     created_at TEXT NOT NULL,
     finished_at TEXT
 );
+CREATE TABLE IF NOT EXISTS incident_log (
+    id INTEGER PRIMARY KEY,
+    incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    ts TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_incident_log ON incident_log(incident_id, id);
 """
 
 
@@ -377,6 +385,18 @@ class Store:
 
     def get_incident(self, incident_id: int) -> dict[str, Any] | None:
         return self._one("SELECT * FROM incidents WHERE id = ?", (incident_id,))
+
+    # ---- live investigation log -----------------------------------------
+    def add_incident_log(self, incident_id: int, kind: str, text: str) -> int:
+        return self._exec("INSERT INTO incident_log (incident_id, ts, kind, text) VALUES (?, ?, ?, ?)",
+                          (incident_id, utcnow(), kind, text[:4000]))
+
+    def incident_log(self, incident_id: int, after_id: int = 0) -> list[dict[str, Any]]:
+        return self._all("SELECT id, ts, kind, text FROM incident_log WHERE incident_id = ? AND id > ? ORDER BY id",
+                         (incident_id, after_id))
+
+    def clear_incident_log(self, incident_id: int) -> None:
+        self._exec("DELETE FROM incident_log WHERE incident_id = ?", (incident_id,))
 
     def list_incidents(self, project_id: int) -> list[dict[str, Any]]:
         return self._all("SELECT * FROM incidents WHERE project_id = ? ORDER BY id DESC", (project_id,))
