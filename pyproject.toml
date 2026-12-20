@@ -28,7 +28,7 @@ aiir = "aiir.cli:main"
 include = ["aiir*"]
 
 [tool.setuptools.package-data]
-aiir = ["web/templates/*.html", "web/static/*", "demo_data/*"]
+aiir = ["web/templates/*.html", "web/static/*", "web/static/fonts/*", "demo_data/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

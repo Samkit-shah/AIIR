@@ -3,24 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}AIIR{% endblock %} · AIIR</title>
+  <title>{% block title %}AIIR{% endblock %} – AIIR</title>
+  <link rel="preload" href="/static/fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' rx='5' fill='%231a1d23'/%3E%3Cpath d='M5 15V9.5a3 3 0 0 1 3-3h1.5M5 9.5V5' stroke='%23fff' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='13.5' cy='6.5' r='2.4' fill='%23ffe45c'/%3E%3C/svg%3E">
   {% block head %}{% endblock %}
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="/">AI<span>IR</span></a>
-  <nav>
-    <a href="/">Projects</a>
-    {% if project %}<a href="/p/{{ project.id }}">{{ project.name }}</a>
-    <a href="/p/{{ project.id }}/connect">Connect</a>
-    <a href="/p/{{ project.id }}/incidents/new">New incident</a>{% endif %}
-  </nav>
-  <span class="llm">{% if llm_enabled() %}Claude: {{ model }}{% else %}Heuristic mode (no API key on server){% endif %}</span>
-</header>
-<main>
-{% block content %}{% endblock %}
-</main>
-<footer>AIIR {{ version }} · decision-level incident response for AI agents</footer>
+{% set path = request.url.path %}
+{% macro navlink(href, label, icon, exact=false) -%}
+  {%- set here = (path == href) if exact else (path == href or path.startswith(href ~ '/')) -%}
+  <a href="{{ href }}"{% if here %} aria-current="page"{% endif %}>{{ icon|safe }}<span>{{ label }}</span></a>
+{%- endmacro %}
+{% set i_home = '<svg viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7"/></svg>' %}
+{% set i_overview = '<svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v7"/></svg>' %}
+{% set i_new = '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/></svg>' %}
+{% set i_connect = '<svg viewBox="0 0 16 16"><path d="M6.5 9.5 9.5 6.5M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.8"/></svg>' %}
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="/" aria-label="AIIR home">
+      <svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="5" fill="currentColor"/><path d="M5 15V9.5a3 3 0 0 1 3-3h1.5M5 9.5V5" stroke="var(--canvas)" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="13.5" cy="6.5" r="2.4" fill="#ffe45c"/></svg>
+      AIIR
+    </a>
+    <nav class="nav" aria-label="Main">
+      {{ navlink('/', 'All projects', i_home, exact=true) }}
+    </nav>
+    {% if project %}
+    <div class="side-group">
+      <div class="side-head">Project<b title="{{ project.name }}">{{ project.name }}</b></div>
+      <nav class="nav" aria-label="Project">
+        {{ navlink('/p/' ~ project.id, 'Overview', i_overview, exact=true) }}
+        {{ navlink('/p/' ~ project.id ~ '/incidents/new', 'Investigate', i_new) }}
+        {{ navlink('/p/' ~ project.id ~ '/connect', 'Connect data', i_connect) }}
+      </nav>
+    </div>
+    {% endif %}
+    <div class="side-foot">
+      {% if llm_enabled() %}
+        <div class="model"><span class="dot on"></span>Claude connected</div>
+        <div class="mono" style="margin-top:2px">{{ model }}</div>
+      {% else %}
+        <div class="model"><span class="dot off"></span>No API key on server</div>
+        <div style="margin-top:2px">Investigations use rules only</div>
+      {% endif %}
+    </div>
+  </aside>
+  <main class="main">
+    <div class="page">
+      {% block content %}{% endblock %}
+      <div class="foot">AIIR {{ version }}</div>
+    </div>
+  </main>
+</div>
 </body>
 </html>

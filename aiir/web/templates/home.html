@@ -1,32 +1,40 @@
 {% extends "base.html" %}
 {% block title %}Projects{% endblock %}
 {% block content %}
-<h1>Incident response for AI agents</h1>
-<p class="muted">Connect Claude telemetry or upload agent sessions. AIIR finds the decisions inside them, and when something goes wrong it traces the incident back to the human or agent decision that caused it.</p>
-
-<div class="grid">
-  <div class="card">
-    <h3>New project</h3>
-    <form method="post" action="/projects">
-      <input type="text" name="name" placeholder="e.g. Checkout team agents" required>
-      <div class="row" style="margin-top:.6rem"><button type="submit">Create</button></div>
-    </form>
-  </div>
-  <div class="card">
-    <h3>Try the demo</h3>
-    <p class="small muted">Loads three realistic incidents: a multi-agent build that shipped an unauthenticated admin endpoint, an agent shortcut that caused SQL injection, and a Managed Agents prompt injection that leaked a token.</p>
-    <form method="post" action="/demo"><button type="submit" class="secondary">Load demo project</button></form>
-  </div>
+<div class="intro">
+  <h1>Find the decision behind every agent incident</h1>
+  <p>Send AIIR your Claude telemetry or agent transcripts. It pulls out the decisions people and agents made along the way, and when something breaks it traces the incident back to the one that caused it.</p>
 </div>
 
-<h2>Projects</h2>
+<div class="start">
+  <form class="panel panel-body" method="post" action="/projects">
+    <h3>Create a project</h3>
+    <p class="hint" style="margin:0 0 12px">One project per team or agent system. You'll connect data next.</p>
+    <div class="field-inline">
+      <input type="text" name="name" placeholder="Checkout team agents" aria-label="Project name" required>
+      <button type="submit">Create project</button>
+    </div>
+  </form>
+  <form class="panel panel-body" method="post" action="/demo">
+    <h3>Explore with sample data</h3>
+    <p class="hint" style="margin:0 0 12px">Three real-world-style incidents: an admin endpoint shipped without auth, a SQL injection shortcut, and a prompt injection that leaked a token.</p>
+    <button type="submit" class="secondary">Load sample project</button>
+  </form>
+</div>
+
+<div class="section-head"><h2>Projects{% if projects %}<span class="count num">{{ projects|length }}</span>{% endif %}</h2></div>
 {% if projects %}
-<table>
-  <tr><th>Name</th><th>Sessions</th><th>Findings</th><th>Incidents</th><th>Created</th></tr>
+<table class="table">
+  <thead><tr><th>Name</th><th class="right">Sessions</th><th class="right">Findings</th><th class="right">Incidents</th><th class="right hide-sm">Created</th></tr></thead>
+  <tbody>
   {% for p in projects %}
-  <tr><td><a href="/p/{{ p.id }}">{{ p.name }}</a></td><td>{{ p.session_count }}</td><td>{{ p.finding_count }}</td>
-      <td>{{ p.incident_count }}</td><td class="muted small">{{ p.created_at[:16].replace('T', ' ') }}</td></tr>
+  <tr><td class="title-cell"><a href="/p/{{ p.id }}">{{ p.name }}</a></td>
+      <td class="right num">{{ p.session_count }}</td><td class="right num">{{ p.finding_count }}</td>
+      <td class="right num">{{ p.incident_count }}</td><td class="right muted nowrap hide-sm">{{ p.created_at|when }}</td></tr>
   {% endfor %}
+  </tbody>
 </table>
-{% else %}<p class="muted">No projects yet.</p>{% endif %}
+{% else %}
+<div class="empty"><p>No projects yet. Create one above, or load the sample project to see a finished investigation.</p></div>
+{% endif %}
 {% endblock %}

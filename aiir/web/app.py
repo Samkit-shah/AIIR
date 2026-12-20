@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import logging
 import secrets
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,17 @@ log = logging.getLogger("aiir")
 HERE = Path(__file__).parent
 
 
+def _when(iso: str | None, seconds: bool = False) -> str:
+    """Format a stored ISO timestamp for people: 'Dec 17, 20:36'."""
+    if not iso:
+        return ""
+    try:
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return iso[:16].replace("T", " ")
+    return f"{dt:%b} {dt.day}, {dt:%H:%M:%S}" if seconds else f"{dt:%b} {dt.day}, {dt:%H:%M}"
+
+
 def create_app(settings: Settings | None = None, store: Store | None = None) -> FastAPI:
     settings = settings or load_settings()
     store = store or Store(settings.db_path)
@@ -39,6 +51,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(version=__version__, llm_enabled=lambda: settings.llm_enabled, model=settings.anthropic_model)
+    templates.env.filters["when"] = _when
 
     # ---- optional single-password protection for the UI ------------------
     @app.middleware("http")

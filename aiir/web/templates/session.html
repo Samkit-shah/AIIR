@@ -1,48 +1,68 @@
 {% extends "base.html" %}
 {% block title %}{{ session.title or session.session_key }}{% endblock %}
 {% block content %}
-<p class="small"><a href="/p/{{ project.id }}">← {{ project.name }}</a></p>
-<h1>{{ session.title or session.session_key }}</h1>
-<p class="muted small">{{ session.source }} · {{ session.session_key }} · {{ (session.started_at or '')[:19].replace('T',' ') }} → {{ (session.ended_at or '')[:19].replace('T',' ') }}{% if session.user %} · {{ session.user }}{% endif %}{% if agents %} · agents: {{ agents|join(', ') }}{% endif %}</p>
-
-<div class="grid">
-  <div class="card">
-    <h3>Decisions ({{ decisions|length }})</h3>
-    {% for d in decisions %}
-      <div class="decision risk-{{ d.risk }}">
-        <a href="#e{{ d.event_id }}"><span class="pill sev-{{ d.risk if d.risk != 'medium' else 'medium' }}">{{ d.risk }}</span></a>
-        <b class="actor-{{ 'human' if d.actor == 'human' else 'agent' }}">{{ 'human' if d.actor == 'human' else (d.agent or 'agent') }}</b>: {{ d.summary }}
-        {% if d.assumptions %}<div class="small"><b>Assumes:</b> {{ d.assumptions|join('; ') }}</div>{% endif %}
-        {% if d.alternatives %}<div class="small"><b>Instead of:</b> {{ d.alternatives|join('; ') }}</div>{% endif %}
-        {% if d.artifacts %}<div class="small muted"><b>Shaped:</b> {{ d.artifacts|join(', ') }}</div>{% endif %}
-      </div>
-    {% else %}<p class="muted small">None found.</p>{% endfor %}
+<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span>Session</div>
+<div class="page-head">
+  <div>
+    <h1>{{ session.title or session.session_key }}</h1>
+    <p class="small"><span class="tag">{{ session.source.replace('_', ' ') }}</span>
+      <span style="margin-left:8px">{{ session.started_at|when(seconds=true) }}{% if session.ended_at %} to {{ session.ended_at|when(seconds=true) }}{% endif %}</span>
+      {% if session.user %}<span style="margin-left:8px">by {{ session.user }}</span>{% endif %}</p>
+    {% if agents %}<p class="small">Agents: {{ agents|join(', ') }}</p>{% endif %}
   </div>
-  <div class="card">
-    <h3>Findings ({{ findings|length }})</h3>
-    {% for f in findings %}
-      <div class="finding"><a href="#e{{ f.event_id }}"><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></a> {{ f.title }}
-        <div class="small muted">{{ f.detail }}</div></div>
-    {% else %}<p class="muted small">None.</p>{% endfor %}
-  </div>
+  <div class="small muted mono" title="Session key">{{ session.session_key }}</div>
 </div>
 
-<h2>Timeline</h2>
-<div class="filter" id="filters">
+<div class="split">
+  <section class="panel">
+    <div class="panel-head"><h3>Decisions <span class="muted num" style="font-weight:400">{{ decisions|length }}</span></h3></div>
+    <div class="scroll">
+    {% for d in decisions %}
+      <div class="item">
+        <div class="line"><span class="sev {{ d.risk }}" title="{{ d.risk|capitalize }} risk"></span>
+          <span><b class="actor-{{ 'human' if d.actor == 'human' else 'agent' }}">{{ 'Human' if d.actor == 'human' else (d.agent or 'Agent') }}</b> {{ d.summary }}
+          <a class="ref" href="#e{{ d.event_id }}">e{{ d.event_id }}</a></span></div>
+        {% if d.assumptions %}<div class="extra"><b>Assumed</b> {{ d.assumptions|join('; ') }}</div>{% endif %}
+        {% if d.alternatives %}<div class="extra"><b>Instead of</b> {{ d.alternatives|join('; ') }}</div>{% endif %}
+        {% if d.artifacts %}<div class="extra"><b>Touched</b> {{ d.artifacts|join(', ') }}</div>{% endif %}
+      </div>
+    {% else %}<div class="item muted">No decisions found in this session.</div>{% endfor %}
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h3>Findings <span class="muted num" style="font-weight:400">{{ findings|length }}</span></h3></div>
+    <div class="scroll">
+    {% for f in findings %}
+      <div class="item">
+        <div class="line"><span class="sev {{ f.severity }}" title="{{ f.severity|capitalize }}"></span>
+          <span>{{ f.title }} <a class="ref" href="#e{{ f.event_id }}">e{{ f.event_id }}</a></span></div>
+        <div class="extra muted" style="overflow-wrap:anywhere">{{ f.detail }}</div>
+      </div>
+    {% else %}<div class="item muted">Nothing flagged in this session.</div>{% endfor %}
+    </div>
+  </section>
+</div>
+
+<div class="section-head"><h2>Events<span class="count num">{{ events|length }}</span></h2></div>
+<div class="filter" id="filters" role="group" aria-label="Show event types">
   {% for k in ['user_prompt','assistant_message','reasoning','tool_call','tool_result','permission_decision','model_request','subagent','system','error'] %}
-  <label><input type="checkbox" value="{{ k }}" {% if k not in ['model_request'] %}checked{% endif %}> {{ k.replace('_',' ') }}</label>
+  <label><input type="checkbox" value="{{ k }}" {% if k not in ['model_request'] %}checked{% endif %}>{{ k.replace('_',' ')|capitalize }}</label>
   {% endfor %}
 </div>
-<div class="timeline">
+<div class="events">
 {% for e in events %}
   {% set mk = marks.get(e.id) %}
   <div class="ev k-{{ e.kind }}{% if mk %} marked{% endif %}" id="e{{ e.id }}" data-kind="{{ e.kind }}">
-    <div class="meta">e{{ e.id }} · {{ e.ts[11:19] }} · <b class="actor-{{ e.actor }}">{{ e.actor }}{% if e.agent and e.actor != 'human' %}:{{ e.agent }}{% endif %}</b> · {{ e.kind.replace('_',' ') }}{% if e.name %} · <code>{{ e.name }}</code>{% endif %}</div>
-    {% if e.text %}<div class="body">{{ e.text }}</div>{% endif %}
-    {% if mk %}
-      {% for d in mk.decisions %}<div class="decision risk-{{ d.risk }}"><b>Decision</b> ({{ d.risk }} risk, {{ d.category }}): {{ d.summary }}</div>{% endfor %}
-      {% for f in mk.findings %}<div class="finding"><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span> {{ f.title }}</div>{% endfor %}
-    {% endif %}
+    <div class="gut"><a href="#e{{ e.id }}">e{{ e.id }}</a><br>{{ e.ts[11:19] }}</div>
+    <div>
+      <div class="meta"><b class="actor-{{ e.actor }}">{{ e.actor }}{% if e.agent and e.actor != 'human' %} / {{ e.agent }}{% endif %}</b>
+        <span>{{ e.kind.replace('_',' ') }}</span>{% if e.name %}<code>{{ e.name }}</code>{% endif %}</div>
+      {% if e.text %}<div class="body">{{ e.text }}</div>{% endif %}
+      {% if mk %}
+        {% for d in mk.decisions %}<div class="flag"><span class="sev {{ d.risk }}">Decision</span> <span class="muted">{{ d.risk }} risk, {{ d.category }}:</span> {{ d.summary }}</div>{% endfor %}
+        {% for f in mk.findings %}<div class="flag"><span class="sev {{ f.severity }}">{{ f.severity|capitalize }}</span> {{ f.title }}</div>{% endfor %}
+      {% endif %}
+    </div>
   </div>
 {% endfor %}
 </div>
