@@ -25,11 +25,11 @@
 <div class="section-head"><h2>Projects{% if projects %}<span class="count num">{{ projects|length }}</span>{% endif %}</h2></div>
 {% if projects %}
 <table class="table">
-  <thead><tr><th>Name</th><th class="right">Sessions</th><th class="right">Findings</th><th class="right">Incidents</th><th class="right hide-sm">Created</th></tr></thead>
+  <thead><tr><th>Name</th><th class="right">Sessions</th><th class="right">Open findings</th><th class="right">Incidents</th><th class="right hide-sm">Created</th></tr></thead>
   <tbody>
   {% for p in projects %}
   <tr><td class="title-cell"><a href="/p/{{ p.id }}">{{ p.name }}</a></td>
-      <td class="right num">{{ p.session_count }}</td><td class="right num">{{ p.finding_count }}</td>
+      <td class="right num">{{ p.session_count }}</td><td class="right num">{{ p.open_finding_count }}</td>
       <td class="right num">{{ p.incident_count }}</td><td class="right muted nowrap hide-sm">{{ p.created_at|when }}</td></tr>
   {% endfor %}
   </tbody>

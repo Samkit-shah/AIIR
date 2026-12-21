@@ -98,7 +98,7 @@ footer{font-size:14px}
     <span class="tab">AIIR · project explainer</span>
     <h1>AIIR traces an AI incident back to the decision that caused it</h1>
     <p class="lede">When an agent ships a vulnerability, leaks a secret or obeys a prompt injection, logs tell you <em>what</em> happened. AIIR tells you <em>which decision</em> made it possible: who chose what, on which assumption, and which later steps carried that choice forward without challenging it. Then it says how to fix the code and the agent process.</p>
-    <p class="mute small">It reads Claude's OpenTelemetry export, Claude Code telemetry and transcripts, finds the decisions inside them, and runs a Claude investigator agent over that evidence. Open source at <a href="https://github.com/Samkit-shah/AIIR">github.com/Samkit-shah/AIIR</a>, MVP merged December 17, 2026, and first run live against the Claude API the same day.</p>
+    <p class="mute small">It reads Claude's OpenTelemetry export, Claude Code telemetry and transcripts, finds the decisions inside them, and runs a Claude investigator agent over that evidence. Open source at <a href="https://github.com/Samkit-shah/AIIR">github.com/Samkit-shah/AIIR</a>, MVP merged December 17, 2026 and first run live against the Claude API the same day. This page describes version 0.2.</p>
   </div>
   <div>
     <p class="small" style="margin:0 0 10px"><b>Try it:</b> a real demo incident. An admin CSV export shipped without login and leaked customer data. Walk back from the breach the way the investigator does.</p>
@@ -214,13 +214,13 @@ export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp OTEL_LOG_
 </div></section>
 
 <section class="band" id="model"><div class="wrap">
-  <h2>Data model: one event shape, six tables, one SQLite file</h2>
+  <h2>Data model: one event shape, one SQLite file</h2>
   <div class="grid2">
     <div>
       <p>Everything is reduced to an <code>Event</code> with a session key, timestamp, kind, source, actor (human, agent, tool or system), agent name, tool or span name, text, raw data, trace and span ids, and a <code>ref</code> used for de-duplication. Re-sending the same OTLP batch or re-uploading a transcript inserts nothing new, because <code>(session_id, ref)</code> is unique.</p>
       <p>The ten kinds:</p>
       <p id="kinds"></p>
-      <p>Storage is SQLite in WAL mode behind one thread-safe <code>Store</code> class that holds all SQL. JSON columns (data, assumptions, alternatives, artifacts, evidence ids, the report) are stored as text and decoded on read. Deleting a project cascades to everything under it.</p>
+      <p>Storage is SQLite in WAL mode behind one thread-safe <code>Store</code> class that holds all SQL. JSON columns (data, assumptions, alternatives, artifacts, evidence ids, the report) are stored as text and decoded on read. Deleting a project cascades to everything under it. Beside the tables drawn here, version 0.2 stores response actions, notes and a record of every batch received with its SHA-256. Schema changes are numbered migrations that run when AIIR starts.</p>
     </div>
     <figure style="margin-top:0">
       <div class="dw"><svg class="d" viewBox="0 0 640 400" role="img" aria-label="Entity diagram: a project owns sessions and incidents; a session owns events, findings and decisions; findings and decisions point at the event they came from.">
@@ -251,7 +251,7 @@ export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp OTEL_LOG_
 
 <section class="band panel" id="detect"><div class="wrap">
   <h2>Detectors: cheap, deterministic rules that flag symptoms</h2>
-  <p>Detectors run on every session during analysis. They never explain anything; they give the investigator somewhere to start. A secret flowing <em>out</em> through a tool call or agent message is rated critical; one merely read in tool output is high. Matched secrets are redacted to their first six and last four characters before they are stored in a finding.</p>
+  <p>Detectors run on every session during analysis. They never explain anything; they give the investigator somewhere to start. A secret flowing <em>out</em> through a tool call or agent message is rated critical; one merely read in tool output is high. Credentials are replaced with a keyed fingerprint before anything is stored, and a finding shows only that fingerprint and a short format prefix. The same credential always has the same fingerprint, so its path can still be traced.</p>
   <div class="scroll"><table class="stack"><thead><tr><th>Detector</th><th>Looks for</th><th>Severity</th></tr></thead><tbody id="detrows"></tbody></table></div>
 </div></section>
 
@@ -318,7 +318,7 @@ export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp OTEL_LOG_
         <li>Server-side refusal fallback (beta) on Opus 5.x, Fable 5 and Sonnet 5.5, used by both the investigator and decision extraction, so a classifier false positive on attack content does not kill a security investigation.</li>
         <li><code>pause_turn</code> continues the loop; a turn with no tool call gets one nudge to submit, then fails cleanly.</li>
         <li>Tool output is capped at 60,000 characters; tool errors go back to the model as <code>is_error</code> results rather than crashing the run.</li>
-        <li><code>submit_report</code> is a strict tool whose input schema is the report schema, so the output is always valid.</li>
+        <li><code>submit_report</code> is a strict tool whose input schema is the report schema, so the output is always valid. Every event and decision it cites is then looked up. A report that cites something missing is sent back, up to twice, and whatever still cannot be verified is removed and disclosed.</li>
         <li><b>Offline investigator</b>: with no key, a term-scoring search finds the symptom event, then walks back through earlier high-risk decisions sharing its artifacts or agent. Same schema, much weaker reasoning.</li>
       </ul>
     </div>
@@ -328,7 +328,7 @@ export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp OTEL_LOG_
 <section class="band" id="report"><div class="wrap">
   <h2>The report: what you get at the end</h2>
   <div class="grid3" id="reportparts"></div>
-  <p class="small mute" style="margin-top:20px">The incident page links every event id in the report to the stored evidence. Reports download as Markdown (<code>/report.md</code>) or JSON (<code>/report.json</code>).</p>
+  <p class="small mute" style="margin-top:20px">The incident page links every event id in the report to the stored evidence. The remediation becomes a checklist to work through, beside a response log and open, contained and resolved states. Reports download as Markdown (<code>/report.md</code>), and the JSON API returns the whole incident.</p>
 </div></section>
 
 <section class="band panel" id="app"><div class="wrap">
@@ -337,7 +337,7 @@ export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp OTEL_LOG_
     <div>
       <h3 style="margin-top:0">Web (FastAPI + Jinja, server-rendered)</h3>
       <div class="scroll"><table><tbody id="routes"></tbody></table></div>
-      <p class="small">Investigations run on a background thread pool; the incident page shows queued, running, done or failed. A visitor without a server key can paste their own Anthropic key on the incident form: it is used for that run only and never stored.</p>
+      <p class="small">Investigations run on a background thread pool; the incident page shows each step live, and a run can be cancelled. A visitor without a server key can paste their own Anthropic key on the incident form: it is used for that run only and never stored.</p>
     </div>
     <div>
       <h3 style="margin-top:0">CLI</h3>
@@ -353,7 +353,7 @@ aiir investigate 1 --incident 3</code></pre></div>
       <h3>Configuration</h3>
       <div class="scroll"><table><tbody id="cfg"></tbody></table></div>
       <h3>Deployment</h3>
-      <p class="small">A Dockerfile and a compose file with a <code>aiir-data</code> volume for the SQLite file. An optional <code>https</code> profile adds Caddy, which fetches a TLS certificate for <code>AIIR_DOMAIN</code> automatically, which is what the Claude Console needs. CI on GitHub Actions runs the test suite on Python 3.12 for every push and pull request.</p>
+      <p class="small">A Dockerfile and a compose file with a <code>aiir-data</code> volume for the SQLite file. An optional <code>https</code> profile adds Caddy, which fetches a TLS certificate for <code>AIIR_DOMAIN</code> automatically, which is what the Claude Console needs. The compose file needs a password and publishes the port to the local machine only. CI on GitHub Actions lints, type-checks, runs the tests on Python 3.11 to 3.13, audits dependencies, and builds and starts the Docker image.</p>
     </div>
   </div>
 </div></section>
@@ -385,16 +385,19 @@ aiir investigate 1 --incident 3</code></pre></div>
   <h2>Status: works end to end, offline and live with Claude</h2>
   <div class="state">
     <div><h3>Verified</h3><ul class="ok">
-      <li>13 automated tests pass (re-run December 17, 2026): ingest of all five formats including OTLP protobuf, detectors, decision extraction, the investigator tool loop with a mocked client, and the web flow including token and password checks.</li>
+      <li>95 automated tests pass on Python 3.11 and 3.13 (December 21, 2026), covering ingest, redaction, detectors, decision extraction, the investigator loop with a scripted client, storage upgrades, the web app and the API.</li>
+      <li>A database written by version 0.1 opens and upgrades in version 0.2.</li>
+      <li>Every page was checked in a real browser on desktop, in dark mode and at phone width</li>
       <li>The demo loads three sessions and three incidents, and the offline investigator names the planner's assumption as root cause.</li>
-      <li>Live Claude run on all three demo incidents (December 17): decision extraction with no refusals, and full investigator reports, about 50 seconds each. The two bugs it surfaced were fixed in pull request 2.</li>
+      <li>Live Claude run on all three demo incidents with version 0.1 (December 17): decision extraction with no refusals, and full investigator reports, about 50 seconds each. The two bugs it surfaced were fixed in pull request 2.</li>
     </ul></div>
     <div><h3>Not yet verified</h3><ul class="no">
-      <li>The Docker image build and the Caddy HTTPS profile.</li>
+      <li>A live Claude run with version 0.2. Its changes to the investigator are tested with a scripted client only.</li>
+      <li>The Caddy HTTPS profile.</li>
       <li>A real Claude Console OTLP delivery end to end.</li>
     </ul></div>
     <div><h3>Known limits</h3><ul class="lim">
-      <li>Single-tenant: one deployment per team, optional password. No user accounts.</li>
+      <li>Single-tenant: one deployment and one shared password per team. No user accounts.</li>
       <li>SQLite suits one node and moderate volume; heavy OTLP traffic wants Postgres.</li>
       <li>OTLP metrics are accepted and dropped.</li>
       <li>claude.ai has no telemetry feed, so it is export-only.</li>
@@ -402,21 +405,20 @@ aiir investigate 1 --incident 3</code></pre></div>
   </div>
   <h3>Next steps</h3>
   <ul>
-    <li>Test a real Claude Console OTLP delivery end to end, and the Docker build.</li>
+    <li>Test a real Claude Console OTLP delivery end to end, and a live Claude run on version 0.2.</li>
     <li>Link agent-written files to Git commits and to CVE and SAST findings, so an incident can start from a scanner alert.</li>
-    <li>Alert on high-risk decisions as they happen, not only after an incident.</li>
   </ul>
 </div></section>
 
 <section class="band" id="repo"><div class="wrap">
-  <h2>Repo map: about 4,400 lines of Python, templates and tests</h2>
+  <h2>Repo map: about 7,200 lines of Python, templates and tests</h2>
   <div class="scroll"><table class="stack"><thead><tr><th>Path</th><th>Lines</th><th>What it does</th></tr></thead><tbody id="files"></tbody></table></div>
-  <p class="small mute">Stack: Python 3.11+, FastAPI, Jinja2, Uvicorn, SQLite, the Anthropic Python SDK, opentelemetry-proto and protobuf. Line counts from the main branch after pull request 2.</p>
+  <p class="small mute">Stack: Python 3.11+, FastAPI, Jinja2, Uvicorn, SQLite, the Anthropic Python SDK, opentelemetry-proto and protobuf. Line counts from version 0.2.</p>
 </div></section>
 
 <footer class="band panel"><div class="wrap">
   <p><a href="https://github.com/Samkit-shah/AIIR">Source code</a> · <a href="../README.md">README</a></p>
-  <p class="mute">Written December 17, 2026 from the code on the main branch.</p>
+  <p class="mute">Written December 17, 2026. Updated December 21, 2026 for version 0.2.</p>
 </div></footer>
 
 <script>
@@ -507,12 +509,14 @@ $('routes').innerHTML=[
  ['/p/{project}/connect','Endpoint, token and filled-in setup steps'],
  ['/p/{project}/upload, /analyze','Upload files; run detectors and extraction'],
  ['/p/{project}/sessions/{id}','Timeline with findings and decisions inline'],
- ['/p/{project}/incidents/…','New incident, run, report, .md and .json'],
+ ['/p/{project}/findings, /decisions','Triage findings; search decisions'],
+ ['/p/{project}/incidents/…','New incident, run, cancel, report, actions, response log'],
+ ['/api/v1/…','JSON API with HTTP basic auth'],
  ['/healthz','Health check']
 ].map(([k,v])=>`<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('');
 
 $('cfg').innerHTML=[
- ['ANTHROPIC_API_KEY','Turns on Claude extraction and investigation'],['AIIR_MODEL','claude-opus-5-5'],['AIIR_DB','SQLite path, aiir.db'],['AIIR_PUBLIC_URL','Shown on the Connect page'],['AIIR_ADMIN_PASSWORD','HTTP basic auth for the UI'],['AIIR_MAX_UPLOAD_MB','50, also the OTLP body limit']
+ ['ANTHROPIC_API_KEY','Turns on Claude extraction and investigation'],['AIIR_MODEL','claude-opus-5-5'],['AIIR_DB','SQLite path, aiir.db'],['AIIR_PUBLIC_URL','Shown on the Connect page'],['AIIR_ADMIN_PASSWORD','Password for the UI and JSON API; required to listen on a network'],['AIIR_WEBHOOK_URL','Slack or JSON webhook for alerts'],['AIIR_REDACT_SECRETS','1, fingerprint credentials before storing'],['AIIR_MAX_UPLOAD_MB','50, also the OTLP body limit']
 ].map(([k,v])=>`<tr><td><code>${k}</code></td><td>${esc(v)}</td></tr>`).join('');
 
 $('demos').innerHTML=[
@@ -535,30 +539,28 @@ $('choices').innerHTML=[
 $('safetyitems').innerHTML=[
  ['Transcripts are data, never instructions','Both the extraction and investigation prompts tell Claude that everything inside the sessions is untrusted. The demo includes a real injection to prove it is reported, not followed.'],
  ['Read-only, project-scoped tools','The investigator cannot write, delete or call out. Every tool checks the session or event belongs to the incident\'s project.'],
- ['Token per project for ingest','OTLP requests need the bearer token that matches the project in the URL. The web UI can sit behind a password.'],
- ['Keys not kept','A visitor\'s pasted Anthropic key is used for one run and never stored. Secrets in findings are redacted to a short prefix and suffix.'],
+ ['Token per project for ingest','OTLP requests need the bearer token that matches the project in the URL. The web UI has a password, and AIIR refuses to listen on a network without one.'],
+ ['Keys not kept','A visitor\'s pasted Anthropic key is used for one run and never stored. Credentials found in telemetry are fingerprinted before they are stored.'],
  ['Size limits','Uploads and OTLP bodies are capped (50 MB by default) and tool output fed to Claude is truncated.'],
  ['Degrade, do not fail open','A refusal or bad output in extraction falls back to heuristics for that chunk; a failed investigation is recorded with its error.']
 ].map(([t,d])=>`<div class="kv"><b>${t}</b>${d}</div>`).join('');
 
 $('files').innerHTML=[
- ['aiir/ingest/otlp.py','161','Decodes OTLP traces and logs from protobuf, JSON or gzip into flat dicts'],
- ['aiir/ingest/mappers.py','440','Maps platform spans, Claude Code logs and spans, transcripts, claude.ai exports and generic JSONL to events'],
- ['aiir/ingest/__init__.py','119','Format detection for uploads and trace-to-session resolution'],
- ['aiir/models.py','83','The event model and its ten kinds'],
- ['aiir/db.py','382','SQLite schema and the Store class with all SQL'],
- ['aiir/analysis/detectors.py','173','Rule-based symptom detectors'],
- ['aiir/analysis/decisions.py','233','Decision extraction with Claude or heuristics'],
- ['aiir/analysis/transcript.py','54','Renders events as id-tagged transcript lines and chunks them'],
- ['aiir/agent/investigator.py','96','The Claude tool-use loop and its system prompt'],
- ['aiir/agent/tools.py','160','The eight tool definitions and their read-only implementations'],
- ['aiir/agent/report.py','102','Report schema and Markdown rendering'],
- ['aiir/agent/offline.py','150','Heuristic investigator for keyless runs'],
- ['aiir/web/app.py','282','FastAPI routes, OTLP receiver, basic auth, background runs'],
- ['aiir/web/templates/','327','Eight server-rendered pages'],
- ['aiir/cli.py','155','The aiir command'],
- ['aiir/demo.py','322','Generates the three demo scenarios in real formats and loads them'],
- ['tests/','306','13 tests across ingest, analysis, investigator and web']
+ ['aiir/ingest/','770','Decodes OTLP, transcripts, exports and JSONL into events; redacts and records what arrived'],
+ ['aiir/redact.py','143','Finds credentials and replaces them with keyed fingerprints'],
+ ['aiir/models.py','94','The event model, its ten kinds and the status vocabularies'],
+ ['aiir/schema.py','198','SQLite schema and numbered migrations'],
+ ['aiir/db.py','559','The Store class with all SQL'],
+ ['aiir/toolcalls.py','53','Reads tool calls: files, commands and how to show them'],
+ ['aiir/analysis/','543','Detectors, and decision extraction with Claude or rules'],
+ ['aiir/agent/','850','The Claude investigator, its tools, evidence checks, report format and the rules-only investigator'],
+ ['aiir/playbooks.py','120','First response steps for each kind of finding'],
+ ['aiir/jobs.py','136','Background investigations and analysis'],
+ ['aiir/notify.py','68','Webhook alerts'],
+ ['aiir/web/','1,811','Pages, JSON API, OTLP receiver, sign-in and templates'],
+ ['aiir/cli.py','192','The aiir command'],
+ ['aiir/demo.py','322','Generates and loads the three demo scenarios'],
+ ['tests/','1,165','95 tests']
 ].map(r=>`<tr><td><code>${r[0]}</code></td><td>${r[1]}</td><td>${esc(r[2])}</td></tr>`).join('');
 
 document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText($(b.dataset.for).textContent);b.textContent='Copied'}catch{b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1600)}));

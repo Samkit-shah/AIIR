@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Settings – {{ project.name }}{% endblock %}
+{% block content %}
+{% set root = '/p/' ~ project.id %}
+<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="{{ root }}">{{ project.name }}</a><span>/</span>Settings</div>
+<div class="page-head"><div><h1>Settings</h1></div></div>
+{{ ui.analysis_banner(project.id, counts, analysis_error) }}
+
+<form method="post" action="{{ root }}/settings" class="panel panel-body narrow">
+  <h2><label for="name">Project name</label></h2>
+  <div class="field-inline"><input id="name" type="text" name="name" value="{{ project.name }}" maxlength="120" required><button class="secondary" type="submit">Rename</button></div>
+</form>
+
+<form method="post" action="{{ root }}/analyze" class="panel panel-body narrow">
+  <h2>Read every session again</h2>
+  <p>Runs the detectors and looks for decisions in all {{ counts.sessions }} session{{ 's' if counts.sessions != 1 }}.
+    {% if llm_enabled() %}Claude reads each one, which uses your Anthropic credit.{% else %}Add an Anthropic API key to have Claude read them. Without one, keyword rules are used.{% endif %}</p>
+  <div class="field-inline">
+    <input type="password" name="api_key" autocomplete="off" placeholder="Anthropic API key (optional)" aria-label="Anthropic API key">
+    <button type="submit" class="secondary">Read again</button>
+  </div>
+  <p class="hint">A key entered here is used once and never stored.</p>
+</form>
+
+<section class="panel panel-body narrow">
+  <h2>Credential redaction is {{ 'on' if redaction else 'off' }}</h2>
+  <p>{% if redaction %}Credentials found in incoming telemetry are replaced with a fingerprint before anything is saved, so AIIR never becomes a second copy of the leak.{% else %}Credentials in telemetry are saved as they arrive. Remove <code>AIIR_REDACT_SECRETS=0</code> on the server to replace them with fingerprints.{% endif %}</p>
+</section>
+
+<form method="post" action="{{ root }}/delete" class="panel panel-body narrow danger-zone" id="delete">
+  <h2>Delete project</h2>
+  <p>Permanently deletes this project's sessions, findings, decisions and incident reports.</p>
+  {% if delete_error %}<div class="banner error" role="alert">{{ delete_error }}</div>{% endif %}
+  <label for="confirm">Type <b>{{ project.name }}</b> to confirm</label>
+  <div class="field-inline"><input id="confirm" type="text" name="confirm" autocomplete="off" required><button class="danger" type="submit">Delete project</button></div>
+</form>
+{% endblock %}

@@ -2,43 +2,81 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from typing import Any
 
 from ..db import Store
 from ..models import ParsedBatch
+from ..redact import Redactor
 from . import mappers
 from .otlp import OTLPDecodeError, decode_logs, decode_traces
+
+MAX_TEXT = 20_000
 
 
 class UnsupportedFormat(ValueError):
     pass
 
 
-def _resolver(store: Store, project_id: int):
-    def resolve(trace_id: str | None) -> str | None:
-        if not trace_id:
-            return None
-        row = store._one(
-            """SELECT s.session_key FROM events e JOIN sessions s ON s.id = e.session_id
-               WHERE e.project_id = ? AND e.trace_id = ? AND s.session_key NOT LIKE 'trace:%' LIMIT 1""",
-            (project_id, trace_id),
-        )
-        return row["session_key"] if row else None
+class Ingestor:
+    """The one way into the store: decode, redact, save, and log what arrived."""
 
-    return resolve
+    def __init__(self, store: Store, redact_secrets: bool = True) -> None:
+        self._store = store
+        self._redactor = Redactor(store.secret_key) if redact_secrets else None
+
+    def otlp_traces(self, project_id: int, body: bytes, content_type: str | None = None,
+                    content_encoding: str | None = None) -> dict[str, int]:
+        def resolve(trace_id: str | None) -> str | None:
+            return self._store.session_key_for_trace(project_id, trace_id) if trace_id else None
+
+        with _malformed_as(OTLPDecodeError, "OTLP trace export"):
+            batch = mappers.map_spans(decode_traces(body, content_type, content_encoding), resolve)
+        return self._save(project_id, batch, body, "otlp", None, "otlp_traces")
+
+    def otlp_logs(self, project_id: int, body: bytes, content_type: str | None = None,
+                  content_encoding: str | None = None) -> dict[str, int]:
+        with _malformed_as(OTLPDecodeError, "OTLP log export"):
+            batch = mappers.map_claude_code_logs(decode_logs(body, content_type, content_encoding))
+        return self._save(project_id, batch, body, "otlp", None, "otlp_logs")
+
+    def file(self, project_id: int, content: bytes, filename: str = "upload") -> dict[str, Any]:
+        with _malformed_as(UnsupportedFormat, "file"):
+            fmt, batch = parse_file(content, filename)
+        return {"format": fmt, **self._save(project_id, batch, content, "file", filename, fmt)}
+
+    def _save(self, project_id: int, batch: ParsedBatch, raw: bytes, channel: str, name: str | None,
+              fmt: str) -> dict[str, int]:
+        if self._redactor:
+            self._redactor.batch(batch)
+        for event in batch.events:
+            event.text = _clip(event.text)
+        counts = self._store.save_batch(project_id, batch)
+        if batch.events:
+            self._store.record_ingestion(project_id, channel=channel, name=name, fmt=fmt, size=len(raw),
+                                         sha256=hashlib.sha256(raw).hexdigest(), sessions=counts["sessions"],
+                                         events=counts["events"])
+        return counts
 
 
-def ingest_otlp_traces(store: Store, project_id: int, body: bytes, content_type: str | None = None,
-                       content_encoding: str | None = None) -> dict[str, int]:
-    spans = decode_traces(body, content_type, content_encoding)
-    return store.save_batch(project_id, mappers.map_spans(spans, _resolver(store, project_id)))
+def _clip(text: str | None) -> str | None:
+    if text is None or len(text) <= MAX_TEXT:
+        return text
+    return text[:MAX_TEXT] + f"... [truncated {len(text) - MAX_TEXT} chars]"
 
 
-def ingest_otlp_logs(store: Store, project_id: int, body: bytes, content_type: str | None = None,
-                     content_encoding: str | None = None) -> dict[str, int]:
-    records = decode_logs(body, content_type, content_encoding)
-    return store.save_batch(project_id, mappers.map_claude_code_logs(records))
+@contextmanager
+def _malformed_as(error: type[ValueError], what: str) -> Iterator[None]:
+    """Valid JSON in the wrong shape is the sender's mistake, so report it as one."""
+    try:
+        yield
+    except (UnsupportedFormat, OTLPDecodeError):
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, OSError) as exc:
+        raise error(f"The {what} does not have the expected structure.") from exc
 
 
 def _jsonl(text: str) -> list[dict[str, Any]]:
@@ -65,16 +103,16 @@ def parse_file(content: bytes, filename: str = "upload") -> tuple[str, ParsedBat
         text = None
 
     if text is None or filename.endswith((".pb", ".bin", ".gz")):
-        for name, fn in (("otlp_traces", decode_traces), ("otlp_logs", decode_logs)):
-            try:
-                decoded = fn(content)
-            except OTLPDecodeError:
-                continue
-            if decoded:
-                if name == "otlp_traces":
-                    return name, mappers.map_spans(decoded)
-                return name, mappers.map_claude_code_logs(decoded)
-        raise UnsupportedFormat("Binary file is not an OTLP traces or logs export.")
+        # Protobuf accepts bytes of the wrong message type, so only events prove which signal this is.
+        readers: tuple[tuple[str, Callable[[bytes], ParsedBatch]], ...] = (
+            ("otlp_traces", lambda raw: mappers.map_spans(decode_traces(raw))),
+            ("otlp_logs", lambda raw: mappers.map_claude_code_logs(decode_logs(raw))))
+        for name, read in readers:
+            with suppress(OTLPDecodeError, UnicodeDecodeError):
+                batch = read(content)
+                if batch.events:
+                    return name, batch
+        raise UnsupportedFormat("No agent activity found. Binary files must be an OTLP traces or logs export.")
 
     stripped = text.lstrip()
     whole: Any = None
@@ -98,22 +136,20 @@ def parse_file(content: bytes, filename: str = "upload") -> tuple[str, ParsedBat
         raise UnsupportedFormat("Could not recognise the file. See the Connect page for supported formats.")
     # OTLP file exporter writes one export request per line.
     if all("resourceSpans" in ln or "resourceLogs" in ln for ln in lines):
-        batch = ParsedBatch()
+        # Map everything at once: a trace's session and agent names may be on another line.
+        spans: list[dict[str, Any]] = []
+        records: list[dict[str, Any]] = []
         for ln in lines:
             raw = json.dumps(ln).encode()
             if "resourceSpans" in ln:
-                batch.extend(mappers.map_spans(decode_traces(raw, "application/json")))
+                spans += decode_traces(raw, "application/json")
             else:
-                batch.extend(mappers.map_claude_code_logs(decode_logs(raw, "application/json")))
+                records += decode_logs(raw, "application/json")
+        batch = mappers.map_spans(spans)
+        batch.extend(mappers.map_claude_code_logs(records))
         return "otlp_jsonl", batch
     if any("message" in ln and ("sessionId" in ln or ln.get("type") in ("user", "assistant")) for ln in lines):
         return "claude_code_transcript", mappers.map_claude_code_transcript(lines, fallback_session=stem)
     if any("kind" in ln for ln in lines):
         return "aiir_jsonl", mappers.map_generic(lines)
     raise UnsupportedFormat("Could not recognise the JSONL format. See the Connect page for supported formats.")
-
-
-def ingest_file(store: Store, project_id: int, content: bytes, filename: str = "upload") -> dict[str, Any]:
-    fmt, batch = parse_file(content, filename)
-    counts = store.save_batch(project_id, batch)
-    return {"format": fmt, **counts}

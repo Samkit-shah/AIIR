@@ -7,6 +7,7 @@ from typing import Any
 
 from ..analysis.transcript import event_line
 from ..db import Store
+from ..playbooks import PLAYBOOKS, playbook_for
 from .report import REPORT_SCHEMA
 
 
@@ -65,8 +66,14 @@ TOOL_DEFS: list[dict[str, Any]] = [
         "input_schema": _obj({"artifact": {"type": "string"}}, ["artifact"]),
     },
     {
+        "name": "get_playbook",
+        "description": "Standard response steps for one kind of finding: containment, fix, prevention and detection. "
+                       "Use it as a baseline for the report's remediation.",
+        "input_schema": _obj({"kind": {"type": "string", "enum": [*PLAYBOOKS, "general"]}}, ["kind"]),
+    },
+    {
         "name": "submit_report",
-        "description": "Submit the final incident report. Call exactly once, when the investigation is complete.",
+        "description": "Submit the final incident report when the investigation is complete. If it is sent back, correct it and submit again.",
         "input_schema": REPORT_SCHEMA,
         "strict": True,
     },
@@ -103,6 +110,10 @@ class Toolbox:
             raise ValueError(f"unknown tool {name}")
         return fn(**args)
 
+    def _owns_session(self, session_id: int) -> bool:
+        session = self.store.get_session(session_id)
+        return session is not None and session["project_id"] == self.project_id
+
     def t_list_sessions(self) -> str:
         rows = self.store.list_sessions(self.project_id)
         if not rows:
@@ -125,10 +136,15 @@ class Toolbox:
         return "\n".join(_short(e) for e in rows) or f"No events match {query!r}."
 
     def t_get_timeline(self, session_id: int, start_event_id: int = 0, limit: int = 80) -> str:
-        session = self.store.get_session(session_id)
-        if not session or session["project_id"] != self.project_id:
+        if not self._owns_session(session_id):
             return f"No session {session_id} in this project."
-        events = [e for e in self.store.events_for_session(session_id) if e["id"] >= (start_event_id or 0)]
+        offset = 0
+        if start_event_id:
+            start = self.store.get_event(start_event_id)
+            if not start or start["session_id"] != session_id:
+                return f"No event {start_event_id} in session {session_id}."
+            offset = self.store.event_position(start)  # time order, which late telemetry makes differ from id order
+        events = self.store.events_for_session(session_id, offset=offset)
         limit = max(1, min(limit or 80, 200))
         lines = [event_line(e, 800) for e in events[:limit]]
         if len(events) > limit:
@@ -144,6 +160,8 @@ class Toolbox:
 
     def t_list_decisions(self, query: str | None = None, session_id: int | None = None) -> str:
         if session_id:
+            if not self._owns_session(session_id):
+                return f"No session {session_id} in this project."
             rows = self.store.decisions_for_session(session_id)
             if query:
                 q = query.lower()
@@ -158,3 +176,6 @@ class Toolbox:
         out = ["Decisions mentioning it:"] + [_decision_line(d) for d in decisions] if decisions else ["No decisions mention it."]
         out += ["", "Events mentioning it (time order):"] + [_short(e) for e in events] if events else ["No events mention it."]
         return "\n".join(out)
+
+    def t_get_playbook(self, kind: str) -> str:
+        return playbook_for(kind).to_text()

@@ -1,88 +1,60 @@
 {% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
 {% block title %}{{ project.name }}{% endblock %}
 {% block content %}
+{% set root = '/p/' ~ project.id %}
 <div class="crumbs"><a href="/">Projects</a><span>/</span>{{ project.name }}</div>
 <div class="page-head">
   <div><h1>{{ project.name }}</h1></div>
   <div class="actions">
-    <a class="btn secondary" href="/p/{{ project.id }}/connect">Connect data</a>
-    <a class="btn" href="/p/{{ project.id }}/incidents/new">Investigate an incident</a>
+    <a class="btn secondary" href="{{ root }}/connect">Connect data</a>
+    <a class="btn" href="{{ root }}/incidents/new">Investigate an incident</a>
   </div>
 </div>
 
-{% set crit = findings|selectattr('severity', 'equalto', 'critical')|list|length %}
+{{ ui.analysis_banner(project.id, counts, analysis_error) }}
+
+{% if not counts.sessions %}
+<div class="empty"><p>No sessions yet. Upload an agent transcript, or point your telemetry at this project.</p>
+  <a class="btn secondary" href="{{ root }}/connect">Connect data</a></div>
+{% else %}
 <div class="tally">
-  <div><b>{{ incidents|length }}</b><span>incidents</span></div>
-  <div{% if crit %} class="hot"{% endif %}><b>{{ findings|length }}</b><span>findings{% if crit %}, {{ crit }} critical{% endif %}</span></div>
-  <div><b>{{ sessions|sum(attribute='decision_count') }}</b><span>decisions found</span></div>
-  <div><b>{{ sessions|length }}</b><span>sessions</span></div>
+  <a href="{{ root }}/incidents"><b>{{ counts.open_incidents }}</b><span>unresolved incidents</span></a>
+  <a href="{{ root }}/findings"{% if counts.critical_findings %} class="hot"{% endif %}><b>{{ counts.open_findings }}</b><span>open findings{% if counts.critical_findings %}, {{ counts.critical_findings }} critical{% endif %}</span></a>
+  <a href="{{ root }}/decisions?risk=high"><b>{{ counts.risky_decisions }}</b><span>high-risk decisions of {{ counts.decisions }}</span></a>
+  <a href="{{ root }}/sessions"><b>{{ counts.sessions }}</b><span>sessions</span></a>
 </div>
 
-{% if pending %}<div class="banner warn" style="margin-top:12px">{{ pending }} session{{ 's' if pending != 1 }} received new events that haven't been analysed yet. Re-analyse at the bottom of this page.</div>{% endif %}
-
-<div class="section-head"><h2>Incidents<span class="count num">{{ incidents|length }}</span></h2></div>
-{% if incidents %}
-<table class="table">
-  <thead><tr><th>Incident</th><th>Severity</th><th>Status</th><th class="right hide-sm">Opened</th></tr></thead>
-  <tbody>
-  {% for i in incidents %}
-  {% set r = i.report if i.report is mapping else none %}
-  <tr><td class="title-cell"><a href="/p/{{ project.id }}/incidents/{{ i.id }}">{{ i.title }}</a>
-        {% if r and r.root_cause_decisions %}<div class="sub">Root cause: {{ r.root_cause_decisions[0].actor }}, {{ r.root_cause_decisions|length }} decision{{ 's' if r.root_cause_decisions|length != 1 }}</div>{% endif %}</td>
-      <td>{% if r %}<span class="sev {{ r.severity }}">{{ r.severity|capitalize }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
-      <td><span class="status {{ i.status }}"><span class="dot"></span>{{ {'open': 'Not investigated', 'queued': 'Queued', 'running': 'Investigating', 'done': 'Investigated', 'failed': 'Failed'}.get(i.status, i.status) }}</span></td>
-      <td class="right muted nowrap hide-sm">{{ i.created_at|when }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="section-head"><h2>Incidents</h2><a class="small" href="{{ root }}/incidents">All incidents</a></div>
+{% if incidents %}{{ ui.incident_table(project.id, incidents) }}
 {% else %}
-<div class="empty"><p>No incidents yet. When something goes wrong, describe it and AIIR will search every session for the decisions behind it.</p>
-  <a class="btn secondary" href="/p/{{ project.id }}/incidents/new">Investigate an incident</a></div>
+<div class="empty"><p>No incidents yet. When something goes wrong, describe it and AIIR searches every session for the decisions behind it.</p>
+  <a class="btn secondary" href="{{ root }}/incidents/new">Investigate an incident</a></div>
 {% endif %}
 
-<div class="section-head"><h2>Findings<span class="count num">{{ findings|length }}</span></h2>
-  {% if findings|length > 50 %}<span class="small muted">Showing the first 50</span>{% endif %}</div>
+<div class="section-head"><h2>Findings to triage</h2><a class="small" href="{{ root }}/findings">All findings</a></div>
 {% if findings %}
 <table class="table">
-  <thead><tr><th style="width:110px">Severity</th><th>Finding</th><th class="hide-sm" style="width:28%">Session</th></tr></thead>
   <tbody>
-  {% for f in findings[:50] %}
-  <tr><td><span class="sev {{ f.severity }}">{{ f.severity|capitalize }}</span></td>
-      <td>{{ f.title }}<div class="sub clamp">{{ f.detail }}</div></td>
-      <td class="hide-sm"><a href="/p/{{ project.id }}/sessions/{{ f.session_id }}#e{{ f.event_id }}">{{ f.session_title or ('Session ' ~ f.session_id) }}</a></td></tr>
+  {% for f in findings %}
+  <tr><td style="width:110px">{{ ui.sev(f.severity) }}</td>
+      <td>{{ f.title|code_spans }}</td>
+      <td class="hide-sm" style="width:34%">{{ ui.session_link(project.id, f.session_id, f.session_title, f.event_id) }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
-{% else %}<div class="empty"><p>No findings. Detectors run on every session you add.</p></div>{% endif %}
+{% else %}<div class="empty"><p>Nothing waiting. Detectors run on every session as it arrives.</p></div>{% endif %}
 
-<div class="section-head"><h2>Sessions<span class="count num">{{ sessions|length }}</span></h2></div>
-{% if sessions %}
-<table class="table">
-  <thead><tr><th>Session</th><th class="hide-sm">Source</th><th class="right">Events</th><th class="right">Decisions</th><th class="right">Findings</th><th class="right hide-sm">Started</th></tr></thead>
-  <tbody>
-  {% for s in sessions %}
-  <tr><td class="title-cell"><a href="/p/{{ project.id }}/sessions/{{ s.id }}">{{ s.title or s.session_key }}</a>{% if s.user %}<div class="sub">{{ s.user }}</div>{% endif %}</td>
-      <td class="hide-sm"><span class="tag">{{ s.source.replace('_', ' ') }}</span></td>
-      <td class="right num">{{ s.event_count }}</td><td class="right num">{{ s.decision_count }}</td><td class="right num">{{ s.finding_count }}</td>
-      <td class="right muted nowrap hide-sm">{{ s.started_at|when }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-
-<form method="post" action="/p/{{ project.id }}/analyze" class="panel panel-body" style="margin-top:12px">
-  <h3>Re-analyse decisions</h3>
-  <p class="hint" style="margin:0 0 12px">Runs the detectors and decision extraction again on every session. With an API key, Claude reads each transcript and pulls out decisions, assumptions and alternatives. Without one, keyword rules are used.</p>
-  <div class="field-inline" style="max-width:560px">
-    <input type="password" name="api_key" autocomplete="off" placeholder="Anthropic API key (optional, used once, never stored)" aria-label="Anthropic API key">
-    <button type="submit" class="secondary">Re-analyse</button>
+<div class="section-head"><h2>Latest high-risk decisions</h2><a class="small" href="{{ root }}/decisions">All decisions</a></div>
+{% if decisions %}
+<div class="panel">
+  {% for d in decisions %}
+  <div class="item">
+    <div>{{ ui.who(d) }} {{ d.summary }} {% if d.event_id %}{{ ui.event_ref(project.id, d.session_id, d.event_id) }}{% endif %}</div>
+    {{ ui.decision_detail(d) }}
   </div>
-</form>
-{% else %}
-<div class="empty"><p>No sessions yet. Upload a transcript or point your telemetry at this project.</p>
-  <a class="btn secondary" href="/p/{{ project.id }}/connect">Connect data</a></div>
+  {% endfor %}
+</div>
+{% else %}<div class="empty"><p>No high-risk decisions found in these sessions.</p></div>{% endif %}
 {% endif %}
-
-<form method="post" action="/p/{{ project.id }}/delete" onsubmit="return confirm('Delete this project and all of its sessions, findings and incidents? This cannot be undone.')" style="margin-top:28px">
-  <button class="quiet danger" type="submit">Delete project</button>
-</form>
 {% endblock %}

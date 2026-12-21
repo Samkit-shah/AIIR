@@ -11,5 +11,5 @@ def store():
 
 @pytest.fixture
 def settings():
-    return Settings(db_path=":memory:", anthropic_model="claude-opus-5-5", public_url="http://localhost:8000",
-                    admin_password=None, max_upload_mb=5)
+    # allow_no_auth: the test client calls itself "testserver", which is not a loopback name.
+    return Settings(db_path=":memory:", max_upload_mb=5, allow_no_auth=True, analysis_delay_s=0)

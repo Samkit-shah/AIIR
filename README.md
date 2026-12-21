@@ -21,7 +21,11 @@ AIIR ingests telemetry and transcripts from Claude-based agents, finds the decis
 * **Flags symptoms** with rule-based detectors: secrets in tool calls or output, prompt-injection pivots, risky commands, insecure code written by agents (SQL built from strings, auth removed, CSRF off, security tests disabled), and permission anomalies.
 * **Extracts decisions.** Claude reads each session and lists every decision: who made it, the rationale, the alternatives, the assumptions it rests on, the artifacts it shaped, and its risk. Multi-agent builds are followed across delegations, so one agent's assumption that became another agent's "fact" is visible.
 * **Investigates incidents.** Describe what went wrong. The IR agent searches the sessions, walks from the symptom back to the earliest decision that made it possible, scopes the blast radius, and writes a report: root-cause decisions with the flawed assumption and the counterfactual, the causal chain, a timeline with links into the evidence, and remediation for the code, for the agent process (CLAUDE.md rules, permission policies, hooks, review gates) and for detection.
-* **Works offline.** Without an Anthropic key, heuristic decision extraction and a heuristic investigator still run, so the demo and tests need no credentials.
+* **Checks its own evidence.** Every event and decision a report cites is looked up in the stored telemetry. A report that cites something that does not exist is sent back, and any reference that still cannot be verified is removed and counted on the page.
+* **Runs the response.** Each report becomes a checklist: contain now, fix the code, stop agents repeating it, catch it next time. Track actions, keep a response log, mark the incident contained or resolved, copy the agent rules into CLAUDE.md, and export the lot as Markdown. Every finding opens with first response steps.
+* **Does not become a second copy of the leak.** Credentials are replaced with a fingerprint before anything is stored. The same credential always has the same fingerprint, so an investigation can still follow it from place to place.
+* **Alerts.** New findings and finished investigations can go to a Slack incoming webhook or any URL that accepts JSON.
+* **Works offline.** Without an Anthropic key, keyword rules extract decisions and a rules-only investigator still runs. Its reports are leads, not conclusions, and say so.
 
 ## Run it locally
 
@@ -44,17 +48,39 @@ Open http://127.0.0.1:8000, open the **Demo** project, pick an incident and clic
 ### With Docker
 
 ```bash
-cp .env.example .env          # add ANTHROPIC_API_KEY if you have one
+cp .env.example .env          # set AIIR_ADMIN_PASSWORD, and ANTHROPIC_API_KEY if you have one
 docker compose up --build     # http://localhost:8000
 ```
 
-Data lives in the `aiir-data` volume (a single SQLite file).
+Data lives in the `aiir-data` volume (a single SQLite file). The port is published to your own machine only.
 
-### Tests
+### On a server
+
+Point a domain at the machine, set `AIIR_DOMAIN=aiir.example.com` and `AIIR_PUBLIC_URL=https://aiir.example.com` in `.env`, then:
 
 ```bash
-pytest -q
+docker compose --profile https up -d --build
 ```
+
+Caddy fetches the TLS certificate. AIIR refuses to listen on a network address without a password, because it stores prompts, code and tool output.
+
+**Back up** with SQLite's online backup, which is safe while AIIR runs:
+
+```bash
+docker compose exec aiir python -c "import sqlite3; sqlite3.connect('/data/aiir.db').backup(sqlite3.connect('/data/backup.db'))"
+docker compose cp aiir:/data/backup.db ./aiir-backup.db
+```
+
+**Upgrade** by pulling and rebuilding. The database is upgraded when AIIR starts, and investigations still running from the command line are marked as interrupted. Take a backup first: an older version cannot open an upgraded file safely.
+
+### Checks
+
+```bash
+pytest -q && ruff check . && mypy
+uv pip compile pyproject.toml --universal --python-version 3.11 --generate-hashes -o requirements.lock   # after changing dependencies
+```
+
+CI runs these on Python 3.11 to 3.13, audits the locked dependencies, and builds and starts the Docker image.
 
 ## Connect your telemetry
 
@@ -102,15 +128,33 @@ aiir investigate 1 --incident 3
 aiir serve --host 0.0.0.0 --port 8000
 ```
 
+## JSON API
+
+Projects, sessions, findings, decisions and incidents are at `/api/v1`, with HTTP basic auth (any username, the admin password). Lists return `items`, `total`, `limit` and `offset`.
+
+```bash
+curl -u admin:$AIIR_ADMIN_PASSWORD "$AIIR/api/v1/projects/1/findings?severity=critical"
+curl -u admin:$AIIR_ADMIN_PASSWORD -H 'content-type: application/json' \
+  -d '{"title": "Key leaked", "description": "..."}' "$AIIR/api/v1/projects/1/incidents"
+curl -u admin:$AIIR_ADMIN_PASSWORD -X POST "$AIIR/api/v1/projects/1/incidents/4/investigations"
+```
+
+The full schema is at `/api/openapi.json`. `GET /healthz` needs no password.
+
 ## Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | unset | Enables Claude decision extraction and investigations. `ant auth login` also works. |
+| `ANTHROPIC_API_KEY` | unset | Enables Claude decision extraction and investigations. |
 | `AIIR_MODEL` | `claude-opus-5-5` | Model for extraction and investigation. |
 | `AIIR_DB` | `aiir.db` | SQLite path. |
 | `AIIR_PUBLIC_URL` | `http://localhost:8000` | Public base URL shown on the Connect page. |
-| `AIIR_ADMIN_PASSWORD` | unset | If set, the web UI requires HTTP basic auth with this password. OTLP ingest always uses project tokens. |
+| `AIIR_ADMIN_PASSWORD` | unset | Password for the web UI and JSON API. Required to listen on anything but this machine. OTLP ingest always uses project tokens. |
+| `AIIR_ALLOW_NO_AUTH` | `0` | Set to `1` to listen on a network without a password, when something else controls access. |
+| `AIIR_SESSION_HOURS` | `12` | How long a browser stays signed in. |
+| `AIIR_REDACT_SECRETS` | `1` | Replace credentials with fingerprints before storing anything. |
+| `AIIR_WEBHOOK_URL` | unset | Slack incoming webhook, or any URL that accepts a JSON POST. |
+| `AIIR_ALERT_SEVERITY` | `high` | Lowest finding severity that sends an alert. |
 | `AIIR_MAX_UPLOAD_MB` | `50` | Upload and OTLP body size limit. |
 
 ## How it is built
@@ -118,14 +162,19 @@ aiir serve --host 0.0.0.0 --port 8000
 * `aiir/ingest`: OTLP decoding (protobuf and JSON, gzip) and mappers for each source into `aiir/models.py` events.
 * `aiir/analysis`: detectors (`detectors.py`), decision extraction with Claude structured outputs or heuristics (`decisions.py`).
 * `aiir/agent`: the investigator, a manual tool-use loop on the Messages API with read-only tools (`search_events`, `get_timeline`, `list_decisions`, `trace_artifact`, …) that ends with a schema-checked `submit_report`. Uses adaptive thinking and server-side refusal fallbacks. `offline.py` is the heuristic investigator.
-* `aiir/web`: FastAPI app with the OTLP receiver and server-rendered pages.
+* `aiir/playbooks.py`, `aiir/redact.py`, `aiir/notify.py`: first response steps, credential fingerprints, webhook alerts.
+* `aiir/db.py`, `aiir/schema.py`: all SQL, and the versioned migrations.
+* `aiir/jobs.py`: background analysis and investigations, with cancellation and recovery after a restart.
+* `aiir/web`: FastAPI app with the OTLP receiver, server-rendered pages, the JSON API and sign-in.
 * `aiir/demo.py`: three realistic scenarios in the real formats (two Claude Code transcripts, one Managed Agents OTLP trace).
 
-Everything the agents wrote is treated as untrusted data: the investigator's prompt says so, and its tools are read-only.
+Everything the agents wrote is treated as untrusted data: the investigator's prompt says so, and its tools are read-only. See [SECURITY.md](SECURITY.md) for the security model and [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Limits and next steps
 
-* Single-tenant: one deployment per team, optional password. Multi-tenant accounts are not built.
+* Single-tenant: one deployment and one shared password per team. There are no user accounts, so the response log does not record who wrote a note.
+* AIIR recommends containment steps. It does not revoke keys or change your systems.
+* Redaction covers known credential formats and applies to data as it arrives. Data stored by 0.1 is not rewritten.
 * SQLite suits one node and moderate volume. Move to Postgres for heavy OTLP traffic.
 * The OTLP receiver keeps traces and logs; metrics are accepted and dropped.
-* Next: link agent-written files to Git commits and CVE/SAST findings, and alert on high-risk decisions as they happen.
+* Next: link agent-written files to Git commits and CVE/SAST findings, and user accounts.

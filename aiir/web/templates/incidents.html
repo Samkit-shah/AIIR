@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Incidents – {{ project.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span>Incidents</div>
+<div class="page-head">
+  <div><h1>Incidents</h1></div>
+  <div class="actions"><a class="btn" href="/p/{{ project.id }}/incidents/new">Investigate an incident</a></div>
+</div>
+<nav class="tabs" aria-label="Response status">
+  {% for key, label in [('', 'All')] + (response_labels.items()|list) %}
+  <a href="?{{ {'status': key}|query }}"{% if status == key %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% if incidents %}{{ ui.incident_table(project.id, incidents) }}
+{% else %}<div class="empty"><p>{% if status %}No incidents with this status.{% else %}No incidents yet. Describe what went wrong to start the first investigation.{% endif %}</p></div>{% endif %}
+{{ ui.pages(pager, params, 'incidents') }}
+{% endblock %}

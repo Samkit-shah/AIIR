@@ -1,0 +1,51 @@
+{% macro sev(level) %}<span class="sev {{ level }}">{{ level|capitalize }}</span>{% endmacro %}
+
+{% macro run_status(status) %}<span class="status {{ status }}"><span class="dot"></span>{{ status_labels.get(status, status) }}</span>{% endmacro %}
+
+{% macro session_link(pid, sid, title, event_id=none) %}<a href="/p/{{ pid }}/sessions/{{ sid }}{% if event_id %}?event={{ event_id }}#e{{ event_id }}{% endif %}">{{ title or ('Session ' ~ sid) }}</a>{% endmacro %}
+
+{% macro event_ref(pid, sid, eid) %}<a class="ref" href="/p/{{ pid }}/sessions/{{ sid }}?event={{ eid }}#e{{ eid }}" title="Open event {{ eid }} in its session">e{{ eid }}</a>{% endmacro %}
+
+{% macro who(d) %}<b class="actor-{{ 'human' if d.actor == 'human' else 'agent' }}">{{ 'Human' if d.actor == 'human' else (d.agent or 'Agent') }}</b>{% endmacro %}
+
+{% macro decision_detail(d) %}
+  {% if d.assumptions %}<div class="extra"><b>Assumed</b> {{ d.assumptions|join('; ') }}</div>{% endif %}
+  {% if d.alternatives %}<div class="extra"><b>Instead of</b> {{ d.alternatives|join('; ') }}</div>{% endif %}
+  {% if d.artifacts %}<div class="extra"><b>Touched</b> {{ d.artifacts|join(', ') }}</div>{% endif %}
+{% endmacro %}
+
+{% macro pages(pager, params, noun) %}
+{% if pager.total %}
+<nav class="pager" aria-label="Pages">
+  <span class="num">{{ pager.first }}–{{ pager.last }} of {{ pager.total }} {{ noun }}</span>
+  {% if pager.pages > 1 %}
+  <span class="row">
+    {% if pager.page > 1 %}<a class="btn secondary" rel="prev" href="?{{ dict(params, page=pager.page - 1)|query }}">Previous</a>{% endif %}
+    {% if pager.page < pager.pages %}<a class="btn secondary" rel="next" href="?{{ dict(params, page=pager.page + 1)|query }}">Next</a>{% endif %}
+  </span>
+  {% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro incident_table(pid, incidents) %}
+<table class="table">
+  <thead><tr><th>Incident</th><th>Severity</th><th class="hide-sm">Investigation</th><th>Response</th><th class="right hide-sm">Opened</th></tr></thead>
+  <tbody>
+  {% for i in incidents %}
+  {% set r = i.report if i.report is mapping else none %}
+  <tr><td class="title-cell"><a href="/p/{{ pid }}/incidents/{{ i.id }}">{{ i.title }}</a>
+        {% if r and r.root_cause_decisions %}<div class="sub clamp">Root cause: {{ r.root_cause_decisions[0].actor }}. {{ r.root_cause_decisions[0].decision }}</div>{% endif %}</td>
+      <td>{% if r %}{{ sev(r.severity) }}{% else %}<span class="muted nowrap">Not rated</span>{% endif %}</td>
+      <td class="hide-sm">{{ run_status(i.status) }}</td>
+      <td class="nowrap">{{ response_labels[i.response_status] }}{% if i.action_count %}<div class="sub num">{{ i.actions_done }} of {{ i.action_count }} actions</div>{% endif %}</td>
+      <td class="right muted nowrap hide-sm">{{ i.created_at|when }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro analysis_banner(pid, counts, error) %}
+{% if error %}<div class="banner error"><div><b>Claude couldn't read the sessions.</b> {{ error }} Decisions below come from keyword rules.</div></div>{% endif %}
+{% if counts.pending %}<div class="banner" data-refresh="4"><span class="status running"><span class="dot"></span></span><div>Analysing {{ counts.pending }} session{{ 's' if counts.pending != 1 }}. This page updates by itself.</div></div>{% endif %}
+{% endmacro %}

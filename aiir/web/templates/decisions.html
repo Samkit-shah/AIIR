@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Decisions – {{ project.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span>Decisions</div>
+<div class="page-head">
+  <div><h1>Decisions</h1><p>Every choice people and agents made across the sessions, newest first. Check the assumptions behind risky ones before they turn into incidents.</p></div>
+</div>
+<form method="get" class="toolbar" data-autosubmit>
+  <input type="search" name="q" value="{{ q }}" placeholder="Search decisions, assumptions, files" aria-label="Search decisions">
+  <select name="risk" aria-label="Risk">
+    <option value="">Any risk</option>
+    {% for r in ['high', 'medium', 'low'] %}<option value="{{ r }}"{% if risk == r %} selected{% endif %}>{{ r|capitalize }} risk</option>{% endfor %}
+  </select>
+  <select name="actor" aria-label="Made by">
+    <option value="">Humans and agents</option>
+    <option value="agent"{% if actor == 'agent' %} selected{% endif %}>Agents</option>
+    <option value="human"{% if actor == 'human' %} selected{% endif %}>Humans</option>
+  </select>
+  <label class="check-label"><input type="checkbox" name="assumed" value="1"{% if assumed %} checked{% endif %}>Rests on an assumption</label>
+  <button class="secondary" type="submit">Search</button>
+</form>
+{% if decisions %}
+<table class="table">
+  <thead><tr><th style="width:96px">Risk</th><th>Decision</th><th class="hide-sm" style="width:24%">Session</th></tr></thead>
+  <tbody>
+  {% for d in decisions %}
+  <tr><td>{{ ui.sev(d.risk) }}</td>
+      <td class="decision">{{ ui.who(d) }} {{ d.summary }} {% if d.event_id %}{{ ui.event_ref(project.id, d.session_id, d.event_id) }}{% endif %}
+        {{ ui.decision_detail(d) }}</td>
+      <td class="hide-sm">{{ ui.session_link(project.id, d.session_id, d.session_title, d.event_id) }}<div class="sub">{{ d.ts|when }}</div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty"><p>{% if q or risk or actor or assumed %}No decisions match these filters.{% else %}No decisions yet. They appear once sessions have been added and analysed.{% endif %}</p></div>{% endif %}
+{{ ui.pages(pager, params, 'decisions') }}
+{% endblock %}

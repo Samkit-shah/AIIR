@@ -1,3 +1,4 @@
+from aiir import toolcalls
 from aiir.agent import run_incident
 from aiir.analysis.detectors import run_detectors
 from aiir.demo import INCIDENTS, load_demo
@@ -41,3 +42,34 @@ def test_offline_investigation_finds_root_cause_decisions(store):
         assert report["root_cause_decisions"], title
         assert report["root_cause_decisions"][0]["actor"] == actor, title
         assert store.get_incident(incidents[title]["id"])["status"] == "done"
+        assert report["evidence"]["cited"] > 0 and not report["evidence"]["removed"]
+        assert report["remediation"]["immediate"] and store.list_actions(incidents[title]["id"])
+
+
+def test_talking_about_insecure_code_is_not_a_finding():
+    prose = {"arguments": {"prompt": "The endpoint is internal, no auth needed"}}
+    assert run_detectors([_ev(1, "tool_call", "", "Task", prose)]) == []
+    code = {"arguments": {"file_path": "a.py", "content": "app.run(debug=True)"}}
+    assert [f.detector for f in run_detectors([_ev(2, "tool_call", "", "Write", code)])] == ["insecure_code"]
+
+
+def test_playbooks_merge_without_repeating_steps():
+    from aiir.playbooks import PLAYBOOKS, combined_remediation
+
+    one = combined_remediation(["secret_exposure"])
+    assert combined_remediation(["secret_exposure", "secret_exposure"]) == one
+    both = combined_remediation(["secret_exposure", "prompt_injection"])
+    assert both["immediate"][: len(one["immediate"])] == one["immediate"]
+    assert combined_remediation([])["immediate"]
+    for playbook in PLAYBOOKS.values():
+        assert all(playbook.remediation().values()), playbook.kind
+
+
+def test_tool_calls_read_like_sentences():
+    write = {"kind": "tool_call", "name": "Write", "text": "{...}",
+             "data": {"arguments": {"file_path": "/app/a.py", "content": "x = 1\ny = 2\n"}}}
+    assert toolcalls.headline(write) == "Write /app/a.py"
+    assert toolcalls.readable(write) == "file_path: /app/a.py\ncontent:\nx = 1\ny = 2"
+    run = {"kind": "tool_call", "name": "Bash", "text": "{...}", "data": {"arguments": {"command": "pytest  -q"}}}
+    assert toolcalls.headline(run) == "Bash: pytest -q"
+    assert toolcalls.readable({"kind": "tool_result", "text": "ok", "data": {}}) == "ok"

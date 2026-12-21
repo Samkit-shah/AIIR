@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
 {% block title %}Connect data – {{ project.name }}{% endblock %}
 {% block content %}
 <div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span>Connect data</div>
@@ -18,7 +19,7 @@
     {% for r in upload_results %}
     <tr><td>{{ r.file }}</td>
       {% if r.error %}<td colspan="3"><span class="sev critical">{{ r.error }}</span></td>
-      {% else %}<td><span class="tag">{{ r.format }}</span></td><td class="right num">{{ r.sessions }}</td><td class="right num">{{ r.events }}</td>{% endif %}</tr>
+      {% else %}<td>{{ r.format|source }}</td><td class="right num">{{ r.sessions }}</td><td class="right num">{{ r.events }}</td>{% endif %}</tr>
     {% endfor %}
     </tbody>
   </table>
@@ -28,7 +29,7 @@
 <h2 style="margin-top:0">Upload a session</h2>
 <form class="panel panel-body" method="post" action="/p/{{ project.id }}/upload" enctype="multipart/form-data">
   <div class="field-inline"><input type="file" name="files" multiple required aria-label="Session files"></div>
-  <div class="row" style="margin-top:12px"><button type="submit">Upload</button><span class="hint" style="margin:0">You can pick several files at once.</span></div>
+  <div class="row" style="margin-top:12px"><button type="submit">Upload</button><span class="hint" style="margin:0">Several files at once is fine, up to {{ max_mb }} MB each.{% if redaction %} Credentials are redacted before saving.{% endif %}</span></div>
   <dl class="formats">
     <div><dt>Claude Code transcripts</dt><dd><code>~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>. The richest source: every prompt, agent message, subagent hand-off and tool call.</dd></div>
     <div><dt>claude.ai chats</dt><dd>Settings, Privacy, Export data, then upload <code>conversations.json</code>. claude.ai has no live telemetry, so the export is the only route.</dd></div>
@@ -37,10 +38,14 @@
   </dl>
 </form>
 
-<h2>Ingest token</h2>
+<h2 id="token">Ingest token</h2>
 <div class="panel panel-body">
-  <div class="secret"><pre id="token">{{ project.ingest_token }}</pre><button type="button" class="secondary" data-copy="token">Copy</button></div>
-  <p class="hint">Anyone with this token can send data to this project. Treat it like a password.</p>
+  <div class="secret"><pre data-secret="{{ project.ingest_token }}">{{ project.ingest_token|mask }}</pre>
+    <button type="button" class="secondary" data-reveal>Show</button>
+    <button type="button" class="secondary" data-copy="{{ project.ingest_token }}">Copy</button></div>
+  <p class="hint">Anyone with this token can send data to this project, but can't read anything from it.</p>
+  <form method="post" action="/p/{{ project.id }}/token" data-confirm="Replace this token? Everything that sends data with the current one stops working until you update it.">
+    <button class="quiet" type="submit" style="padding:0">Replace token</button></form>
 </div>
 
 <h2>Claude API and Managed Agents</h2>
@@ -49,7 +54,7 @@
   <ol class="steps">
     <li>Open <a href="https://platform.claude.com/settings/opentelemetry" target="_blank" rel="noopener">Console settings, OpenTelemetry</a>, choose <b>Add destination</b>, provider <b>Custom</b>.</li>
     <li>OTLP endpoint URL (the Console appends <code>/v1/traces</code>):<pre>{{ base }}/otlp/{{ project.id }}</pre></li>
-    <li>Request header: <code>Authorization</code> set to <code>Bearer {{ project.ingest_token }}</code></li>
+    <li>Request header: <code>Authorization</code> set to <code>Bearer {{ project.ingest_token|mask }}</code> <button type="button" class="quiet" data-copy="Bearer {{ project.ingest_token }}">Copy value</button></li>
     <li>Span content: <b>Full content</b>. Finding the decision behind an incident needs prompts, agent messages and tool arguments; metadata alone only gives timing.</li>
     <li>Click <b>Send test</b> and check that delivery shows Healthy.</li>
   </ol>
@@ -59,12 +64,12 @@
 <h2>Claude Code and the Agent SDK</h2>
 <div class="panel panel-body">
   <p style="margin-top:0">Set these in your shell, in <code>~/.claude/settings.json</code> under <code>"env"</code>, or in managed settings. Claude Code ignores OTEL variables in a repository's <code>.claude/settings.json</code>.</p>
-  <div class="secret" style="align-items:flex-start"><pre id="otel">export CLAUDE_CODE_ENABLE_TELEMETRY=1
+  {% set otel %}export CLAUDE_CODE_ENABLE_TELEMETRY=1
 export OTEL_LOGS_EXPORTER=otlp
 export OTEL_METRICS_EXPORTER=none
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_ENDPOINT={{ base }}/otlp/{{ project.id }}
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer {{ project.ingest_token }}"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer @TOKEN@"
 # Content is off by default. Turn it on so decisions are visible:
 export OTEL_LOG_USER_PROMPTS=1
 export OTEL_LOG_ASSISTANT_RESPONSES=1
@@ -72,17 +77,24 @@ export OTEL_LOG_TOOL_DETAILS=1
 # Optional, beta: spans with tool output
 export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
 export OTEL_TRACES_EXPORTER=otlp
-export OTEL_LOG_TOOL_CONTENT=1</pre><button type="button" class="secondary" data-copy="otel">Copy</button></div>
+export OTEL_LOG_TOOL_CONTENT=1{% endset %}
+  <div class="secret" style="align-items:flex-start"><pre>{{ otel|replace('@TOKEN@', project.ingest_token|mask) }}</pre><button type="button" class="secondary" data-copy="{{ otel|replace('@TOKEN@', project.ingest_token) }}">Copy</button></div>
   <p class="hint">Live telemetry carries prompts, responses, tool calls and approvals, but less of the agent's reasoning between tool calls than a transcript. For the deepest analysis, also upload the session transcript after an incident.</p>
 </div>
-<script>
-  document.querySelectorAll('[data-copy]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var text = document.getElementById(b.dataset.copy).textContent;
-      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
-        b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500);
-      }, function () { b.textContent = 'Select and copy'; });
-    });
-  });
-</script>
+
+<h2>Received data</h2>
+{% if ingestions %}
+<table class="table">
+  <thead><tr><th>Received</th><th>What</th><th class="right">New events</th><th class="right hide-sm">Size</th><th class="hide-sm">SHA-256</th></tr></thead>
+  <tbody>
+  {% for i in ingestions %}
+  <tr><td class="nowrap">{{ i.ts|when(style='second') }}</td><td>{{ i.name or 'Live telemetry' }}<div class="sub">{{ i.format|source }}</div></td>
+    <td class="right num">{{ i.events }}</td><td class="right num hide-sm nowrap">{{ i.bytes|filesizeformat }}</td>
+    <td class="hide-sm mono" title="{{ i.sha256 }}">{{ i.sha256[:16] }}…</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="hint">Each hash is of the exact bytes received, so you can show later that a transcript is the one that was analysed.</p>
+{% else %}<div class="empty"><p>Nothing received yet. The first upload or telemetry batch shows up here.</p></div>{% endif %}
+
 {% endblock %}

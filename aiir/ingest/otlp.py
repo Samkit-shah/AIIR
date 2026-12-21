@@ -9,8 +9,10 @@ from __future__ import annotations
 import base64
 import binascii
 import gzip
+import io
 import json
-from datetime import datetime, timezone
+import zlib
+from datetime import UTC, datetime
 from typing import Any
 
 from google.protobuf.json_format import MessageToDict
@@ -22,18 +24,28 @@ class OTLPDecodeError(ValueError):
     pass
 
 
-def maybe_gunzip(body: bytes, content_encoding: str | None) -> bytes:
-    if (content_encoding or "").lower() == "gzip" or body[:2] == b"\x1f\x8b":
-        try:
-            return gzip.decompress(body)
-        except OSError as exc:  # pragma: no cover - defensive
-            raise OTLPDecodeError(f"bad gzip body: {exc}") from exc
-    return body
+MAX_DECOMPRESSED_BYTES = 200 * 1024 * 1024
+
+
+def maybe_gunzip(body: bytes, content_encoding: str | None, limit: int = MAX_DECOMPRESSED_BYTES) -> bytes:
+    """Decompress gzip bodies, refusing ones that expand past ``limit`` (a few KB can hide gigabytes)."""
+    if (content_encoding or "").lower() != "gzip" and body[:2] != b"\x1f\x8b":
+        return body
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+            out = stream.read(limit + 1)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise OTLPDecodeError(f"bad gzip body: {exc}") from exc
+    if len(out) > limit:
+        raise OTLPDecodeError(f"gzip body expands past {limit // (1024 * 1024)} MB")
+    return out
 
 
 def _is_json(body: bytes, content_type: str | None) -> bool:
     if content_type and "json" in content_type.lower():
         return True
+    if content_type and "protobuf" in content_type.lower():
+        return False  # protobuf bytes can look like the start of a JSON document
     return body.lstrip()[:1] in (b"{", b"[")
 
 
@@ -41,9 +53,12 @@ def _to_dict(body: bytes, content_type: str | None, message_cls: type) -> tuple[
     """Returns (dict, ids_are_base64)."""
     if _is_json(body, content_type):
         try:
-            return json.loads(body), False
-        except json.JSONDecodeError as exc:
+            decoded = json.loads(body)
+        except ValueError as exc:
             raise OTLPDecodeError(f"invalid OTLP JSON: {exc}") from exc
+        if not isinstance(decoded, dict):
+            raise OTLPDecodeError("invalid OTLP JSON: expected an object")
+        return decoded, False
     msg = message_cls()
     try:
         msg.ParseFromString(body)
@@ -98,7 +113,7 @@ def nanos_to_iso(nanos: Any) -> str | None:
         n = int(nanos)
     except (TypeError, ValueError):
         return None
-    dt = datetime.fromtimestamp(n / 1e9, tz=timezone.utc)
+    dt = datetime.fromtimestamp(n / 1e9, tz=UTC)
     return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 

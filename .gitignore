@@ -10,3 +10,6 @@ dist/
 *.db-shm
 *.db-wal
 .env
+.ruff_cache/
+.mypy_cache/
+uv.lock

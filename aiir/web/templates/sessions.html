@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Sessions – {{ project.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span>Sessions</div>
+<div class="page-head">
+  <div><h1>Sessions</h1></div>
+  <div class="actions"><a class="btn secondary" href="/p/{{ project.id }}/connect">Connect data</a></div>
+</div>
+<form method="get" class="toolbar">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search by title, user or session id" aria-label="Search sessions">
+  <button class="secondary" type="submit">Search</button>
+</form>
+{% if sessions %}
+<table class="table">
+  <thead><tr><th>Session</th><th class="hide-sm">Source</th><th class="right hide-sm">Events</th><th class="right">Decisions</th><th class="right">Findings</th><th class="right hide-sm">Started</th></tr></thead>
+  <tbody>
+  {% for s in sessions %}
+  <tr><td class="title-cell"><a href="/p/{{ project.id }}/sessions/{{ s.id }}">{{ s.title or s.session_key }}</a>{% if s.user %}<div class="sub">{{ s.user }}</div>{% endif %}</td>
+      <td class="hide-sm">{{ s.source|source }}</td>
+      <td class="right num hide-sm">{{ s.event_count }}</td><td class="right num">{{ s.decision_count }}</td><td class="right num">{{ s.finding_count }}</td>
+      <td class="right muted nowrap hide-sm">{{ s.started_at|when }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty"><p>{% if q %}No sessions match “{{ q }}”.{% else %}No sessions yet. Upload a transcript or point your telemetry at this project.{% endif %}</p></div>{% endif %}
+{{ ui.pages(pager, params, 'sessions') }}
+{% endblock %}

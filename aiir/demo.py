@@ -9,13 +9,18 @@ The secrets below are fake and only shaped like real ones, so the detectors fire
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .analysis import analyze_pending
+from .config import DEFAULT_MODEL
+from .db import Store
+from .ingest import Ingestor
+
 DATA_DIR = Path(__file__).parent / "demo_data"
 FAKE_GH_TOKEN = "ghp_" + "DEMO0nly0FakeT0ken0000000000000000000a"
-T0 = datetime(2026, 12, 8, 9, 0, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 8, 9, 0, 0, tzinfo=UTC)
 
 
 def _ts(minutes: float) -> str:
@@ -298,18 +303,13 @@ def write_files(directory: Path = DATA_DIR) -> list[Path]:
     return out
 
 
-def load_demo(store: Any, name: str = "Demo", client: Any = None, model: str = "claude-opus-5-5") -> dict[str, Any]:
-    """Create (or reuse) the demo project, ingest the scenarios, analyse them and open the incidents.
-
-    With a client, decisions are extracted by Claude; without one, by heuristics.
-    """
-    from .analysis import analyze_pending
-    from .ingest import ingest_file
-
+def load_demo(store: Store, name: str = "Demo", redact_secrets: bool = True) -> dict[str, Any]:
+    """Create (or reuse) the demo project, ingest the scenarios, analyse them with rules and open the incidents."""
     project = store.project_by_name(name) or store.create_project(name)
+    ingestor = Ingestor(store, redact_secrets)
     for fname, make in FILES.items():
-        ingest_file(store, project["id"], make().encode(), fname)
-    analyze_pending(store, project["id"], client, model)
+        ingestor.file(project["id"], make().encode(), fname)
+    analyze_pending(store, project["id"], None, DEFAULT_MODEL)
     existing = {i["title"] for i in store.list_incidents(project["id"])}
     for inc in INCIDENTS:
         if inc["title"] not in existing:

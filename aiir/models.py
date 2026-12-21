@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, get_args
 
 # Event kinds. Every source is reduced to these so detectors and the IR agent
 # work the same way over Claude API traces, Claude Code telemetry and transcripts.
@@ -30,6 +30,16 @@ KINDS = (
     SUBAGENT,
     SYSTEM,
 )
+
+
+Severity = Literal["critical", "high", "medium", "low"]
+Risk = Literal["high", "medium", "low"]
+FindingStatus = Literal["open", "acknowledged", "false_positive", "resolved"]
+ResponseStatus = Literal["open", "contained", "resolved"]
+SEVERITIES: tuple[str, ...] = get_args(Severity)  # most severe first
+FINDING_STATUSES: tuple[str, ...] = get_args(FindingStatus)
+RESPONSE_STATUSES: tuple[str, ...] = get_args(ResponseStatus)
+ACTIVE_RUN_STATUSES = ("queued", "running")
 
 
 @dataclass
@@ -76,8 +86,9 @@ class ParsedBatch:
             info.user = info.user or user
         self.events.append(event)
 
-    def extend(self, other: "ParsedBatch") -> None:
+    def extend(self, other: ParsedBatch) -> None:
         for key, info in other.sessions.items():
-            if key not in self.sessions:
-                self.sessions[key] = info
+            known = self.sessions.setdefault(key, info)
+            known.title = known.title or info.title
+            known.user = known.user or info.user
         self.events.extend(other.events)

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
+{% block title %}Findings – {{ project.name }}{% endblock %}
+{% block content %}
+{% set here = '/p/' ~ project.id ~ '/findings?' ~ dict(params, page=pager.page)|query %}
+<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span>Findings</div>
+<div class="page-head">
+  <div><h1>Findings</h1><p>What the detectors flagged in agent sessions: leaked credentials, prompt injection, dangerous commands, insecure code and weakened permissions.</p></div>
+</div>
+<div class="toolbar">
+  <nav class="tabs" aria-label="Triage status">
+    {% for key, label in (finding_labels.items()|list) + [('all', 'All')] %}
+    <a href="?{{ {'status': key, 'severity': severity}|query }}"{% if status == key %} aria-current="page"{% endif %}>{{ label }} <span class="num muted">{{ counts[key] if key != 'all' else counts.values()|sum }}</span></a>
+    {% endfor %}
+  </nav>
+  <form method="get" class="row" data-autosubmit>
+    <input type="hidden" name="status" value="{{ status }}">
+    <select name="severity" aria-label="Severity">
+      <option value="">Any severity</option>
+      {% for s in ['critical', 'high', 'medium', 'low'] %}<option value="{{ s }}"{% if severity == s %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+    </select>
+    <noscript><button class="secondary" type="submit">Filter</button></noscript>
+  </form>
+</div>
+{% if findings %}
+<div class="panel">
+{% for f in findings %}
+  <article class="finding" id="f{{ f.id }}">
+    {{ ui.sev(f.severity) }}
+    <div>
+      <div class="finding-title">{{ f.title|code_spans }}</div>
+      <div class="extra">{{ f.detail|code_spans }}</div>
+      <div class="small muted" style="margin-top:4px">In {{ ui.session_link(project.id, f.session_id, f.session_title, f.event_id) }}, found {{ f.created_at|when }}</div>
+      {% set pb = playbooks[f.detector] %}
+      <details class="playbook"><summary>First response steps</summary>
+        <ul>{% for step in pb.contain %}<li>{{ step }}</li>{% endfor %}</ul></details>
+    </div>
+    <div class="finding-actions">
+      <a class="btn secondary" href="/p/{{ project.id }}/incidents/new?finding={{ f.id }}">Investigate</a>
+      <form method="post" action="/p/{{ project.id }}/findings/{{ f.id }}" data-autosubmit>
+        <input type="hidden" name="back" value="{{ here }}">
+        <select name="status" aria-label="Status of finding {{ f.id }}">
+          {% for key, label in finding_labels.items() %}<option value="{{ key }}"{% if f.status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <noscript><button class="secondary" type="submit">Save</button></noscript>
+      </form>
+    </div>
+  </article>
+{% endfor %}
+</div>
+{% else %}<div class="empty"><p>{% if status == 'open' and not severity %}No open findings. Detectors run on every session as it arrives.{% else %}No findings match these filters.{% endif %}</p></div>{% endif %}
+{{ ui.pages(pager, params, 'findings') }}
+{% endblock %}

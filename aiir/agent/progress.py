@@ -7,7 +7,7 @@ A progress callback takes ``(kind, text)``. Kinds:
   tool    a read-only tool call, described in plain words
   result  what that tool call returned, in one line
   done    the report is ready
-  error   the run failed
+  error   the run failed or was cancelled
 """
 
 from __future__ import annotations
@@ -16,6 +16,10 @@ from collections.abc import Callable
 from typing import Any
 
 Progress = Callable[[str, str], None]
+
+
+class InvestigationCancelled(Exception):
+    """Someone asked for the run to stop. Raised from a progress callback, between steps."""
 
 
 def silent(_kind: str, _text: str) -> None:
@@ -43,6 +47,8 @@ def describe_call(name: str, args: dict[str, Any]) -> str:
         return "Listing recorded decisions" + (f" about \"{_clip(q, 80)}\"" if q else "") + in_session
     if name == "trace_artifact":
         return f"Tracing everything that touched {_clip(args.get('artifact', ''), 100)}"
+    if name == "get_playbook":
+        return f"Reading the response playbook for {str(args.get('kind', '')).replace('_', ' ')}"
     if name == "submit_report":
         return "Writing the incident report"
     return f"{name}({_clip(str(args), 120)})"
@@ -60,7 +66,8 @@ def describe_result(name: str, out: str) -> str:
         return _clip(first, 160)
     lines = len(text.splitlines())
     noun = {"list_sessions": "session", "list_findings": "finding", "search_events": "matching event",
-            "get_timeline": "event", "list_decisions": "decision", "trace_artifact": "line"}.get(name, "line")
+            "get_timeline": "event", "list_decisions": "decision", "trace_artifact": "line",
+            "get_playbook": "line"}.get(name, "line")
     return f"{lines} {noun}{'' if lines == 1 else 's'}; first: {_clip(first, 120)}"
 
 

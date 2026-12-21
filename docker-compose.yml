@@ -1,6 +1,6 @@
 # Local:      docker compose up --build        -> http://localhost:8000
-# With HTTPS: set AIIR_DOMAIN and run with the "https" profile:
-#             AIIR_DOMAIN=aiir.example.com docker compose --profile https up -d
+# With HTTPS: set AIIR_DOMAIN and AIIR_PUBLIC_URL, then run with the "https" profile:
+#             docker compose --profile https up -d --build
 services:
   aiir:
     build: .
@@ -8,11 +8,23 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AIIR_MODEL: ${AIIR_MODEL:-claude-opus-5-5}
       AIIR_PUBLIC_URL: ${AIIR_PUBLIC_URL:-http://localhost:8000}
-      AIIR_ADMIN_PASSWORD: ${AIIR_ADMIN_PASSWORD:-}
+      AIIR_ADMIN_PASSWORD: ${AIIR_ADMIN_PASSWORD:?Set AIIR_ADMIN_PASSWORD in .env}
+      AIIR_SESSION_HOURS: ${AIIR_SESSION_HOURS:-12}
+      AIIR_REDACT_SECRETS: ${AIIR_REDACT_SECRETS:-1}
+      AIIR_MAX_UPLOAD_MB: ${AIIR_MAX_UPLOAD_MB:-50}
+      AIIR_WEBHOOK_URL: ${AIIR_WEBHOOK_URL:-}
+      AIIR_ALERT_SEVERITY: ${AIIR_ALERT_SEVERITY:-high}
+      # The port is published to this machine only, so forwarded client addresses can only come from it or from Caddy.
+      FORWARDED_ALLOW_IPS: "*"
     volumes:
       - aiir-data:/data
     ports:
-      - "8000:8000"
+      # This machine only. Put the https profile, or your own proxy, in front of it to reach it from elsewhere.
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   caddy:
@@ -24,7 +36,9 @@ services:
       - "443:443"
     volumes:
       - caddy-data:/data
-    depends_on: [aiir]
+    depends_on:
+      aiir:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

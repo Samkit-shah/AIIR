@@ -11,14 +11,19 @@ import re
 from typing import Any
 
 from ..db import Store
+from ..playbooks import combined_remediation
+from ..toolcalls import SHELL_TOOLS, WRITE_TOOLS, headline, tool_name
 from .progress import Progress, silent
 
-STOP = set("""a an and are as at be by for from has have how in into is it its of on or that the this to was were with
-which who why what when where incident our we they their them via after before during there been being than then""".split())
+STOP = frozenset("""
+    a an and are as at be by for from has have how in into is it its of on or that the this to was were with
+    which who why what when where incident our we they their them via after before during there been being
+    than then
+""".split())  # noqa: SIM905
 RISK_WEIGHT = {"high": 3, "medium": 1.5, "low": 0.5}
 
 
-def _terms(text: str) -> list[str]:
+def search_terms(text: str) -> list[str]:
     tokens = re.findall(r"[A-Za-z0-9_./\-]{3,}", text)
     out = []
     for t in tokens:
@@ -36,9 +41,9 @@ def _score(text: str, terms: list[str]) -> float:
 def investigate_offline(store: Store, project_id: int, incident: dict[str, Any],
                         progress: Progress | None = None) -> dict[str, Any]:
     say = progress or silent
-    terms = _terms(incident["title"] + " " + incident["description"])
+    terms = search_terms(incident["title"] + " " + incident["description"])
     say("tool", "Pulling search terms from the incident: " + ", ".join(terms[:12]))
-    events: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []  # held in memory: scoring needs the whole project at once
     for s in store.list_sessions(project_id):
         events.extend(store.events_for_session(s["id"]))
     findings = store.findings_for_project(project_id)
@@ -50,46 +55,48 @@ def investigate_offline(store: Store, project_id: int, incident: dict[str, Any],
     scored = []
     for ev in events:
         blob = f"{ev.get('name') or ''} {ev.get('text') or ''} {ev.get('data')}"
-        s = _score(blob, terms)
+        score = _score(blob, terms)
         if ev["kind"] == "tool_call":
-            s *= 1.5
-            if str(ev.get("name") or "").lower() in ("write", "edit", "multiedit", "create_file", "write_file",
-                                                     "str_replace_based_edit_tool", "http_post", "bash"):
-                s *= 1.5
+            score *= 1.5
+            if tool_name(ev) in WRITE_TOOLS | SHELL_TOOLS | {"http_post"}:
+                score *= 1.5
         if ev["id"] in finding_events:
-            s += 3
-        if s > 0:
-            scored.append((s, ev))
+            score += 3
+        if score > 0:
+            scored.append((score, ev))
     if not scored:
         say("result", "No events match the incident description")
         return _empty_report(incident, "No events in this project match the incident description.")
     scored.sort(key=lambda x: (-x[0], x[1]["ts"]))
     symptom = scored[0][1]
     session_id = symptom["session_id"]
+    session = store.get_session(session_id) or {}
+    session_title = session.get("title") or f"session {session_id}"
     say("result", f"Closest match: e{symptom['id']} in session {session_id} "
-                  f"({symptom.get('name') or symptom['kind']}: {' '.join((symptom.get('text') or '').split())[:100]})")
+                  f"({headline(symptom, 100)})")
     say("tool", "Walking back through earlier decisions that share its terms or artifacts")
 
     # 2. Candidate decisions: earlier decisions in the same project that share terms or artifacts.
     symptom_blob = f"{symptom.get('text') or ''} {symptom.get('data')}".lower()
     candidates = []
-    for d in store.decisions_for_project(project_id, limit=1000):
+    nearby = {d["id"]: d for d in store.page_decisions(project_id, limit=1000)[0] + store.decisions_for_session(session_id)}
+    for d in nearby.values():
         if d.get("ts") and symptom.get("ts") and d["ts"] > symptom["ts"]:
             continue
         text = " ".join([d["summary"], d.get("rationale") or "", " ".join(d.get("assumptions") or []),
                          " ".join(d.get("artifacts") or [])])
-        s = _score(text, terms)
+        score = _score(text, terms)
         if any(a.lower() in symptom_blob for a in d.get("artifacts") or [] if not a.startswith("$")):
-            s += 3
+            score += 3
         if d["session_id"] == session_id:
-            s += 2
+            score += 2
         else:
-            s *= 0.3
-        s *= RISK_WEIGHT.get(d["risk"], 1)
+            score *= 0.3
+        score *= RISK_WEIGHT.get(d["risk"], 1)
         if d.get("assumptions"):
-            s += 1
-        if s > 1:
-            candidates.append((s, d))
+            score += 1
+        if score > 1:
+            candidates.append((score, d))
     candidates.sort(key=lambda x: -x[0])
     same = [c for c in candidates if c[1]["session_id"] == session_id]
     candidates = same or candidates
@@ -107,10 +114,10 @@ def investigate_offline(store: Store, project_id: int, incident: dict[str, Any],
     chain = [{"step": i + 1, "event_id": d.get("event_id") or 0, "decision_id": d["id"], "actor": actor(d),
               "what": d["summary"],
               "why_it_mattered": ("Rests on: " + "; ".join(d["assumptions"])) if d.get("assumptions")
-              else f"{d['risk']}-risk {d.get('category') or ''} decision carried forward."}
+              else f"A {d['risk']}-risk {d.get('category') or 'general'} decision that later steps built on."}
              for i, d in enumerate(top)]
     chain.append({"step": len(chain) + 1, "event_id": symptom["id"], "decision_id": 0, "actor": symptom.get("agent") or symptom["actor"],
-                  "what": f"{symptom.get('name') or symptom['kind']}: {(symptom.get('text') or '')[:200]}",
+                  "what": headline(symptom),
                   "why_it_mattered": "This is where the incident's artifact was produced or exposed."})
 
     related_findings = [f for f in findings if f["session_id"] == session_id]
@@ -120,20 +127,23 @@ def investigate_offline(store: Store, project_id: int, incident: dict[str, Any],
 
     timeline = [{"ts": d.get("ts") or "", "event_id": d.get("event_id") or 0, "description": f"{actor(d)} decided: {d['summary']}"}
                 for d in top]
-    timeline.append({"ts": symptom["ts"], "event_id": symptom["id"], "description": "Symptom: " + (symptom.get("text") or "")[:160]})
+    timeline.append({"ts": symptom["ts"], "event_id": symptom["id"], "description": "Symptom: " + headline(symptom)})
     ev_ts = {e["id"]: e["ts"] for e in events}
     timeline += [{"ts": ev_ts.get(f["event_id"], ""), "event_id": f["event_id"] or 0, "description": f"Finding: {f['title']}"}
                  for f in related_findings[:5]]
 
     root_items = [{"event_id": d.get("event_id") or 0, "decision_id": d["id"], "actor": actor(d), "decision": d["summary"],
-                   "flawed_assumption": "; ".join(d.get("assumptions") or []) or "Not stated; verify with the session owner.",
+                   "flawed_assumption": "; ".join(d.get("assumptions") or []) or "Not stated. Ask the session owner what this rested on.",
                    "counterfactual": "Had this assumption been checked (or the risky shortcut not taken), the later steps "
                                      "would not have produced the incident artifact."} for d in roots]
+    remediation = combined_remediation(f["detector"] for f in related_findings if f["severity"] in ("critical", "high"))
     artifacts = sorted({a for d in top for a in (d.get("artifacts") or []) if not a.startswith("$")})
+    remediation["code_fix"] = [f"Review and fix {a}" for a in artifacts[:5]] + remediation["code_fix"]
+    cause = (f"The earliest related decision came from {actor(roots[0])}: \"{roots[0]['summary']}\"" if roots
+             else "No related decision was found.")
     return {
-        "summary": (f"Heuristic analysis (no Claude credential configured). The incident most closely matches event e{symptom['id']} "
-                    f"in session {session_id}. The earliest related decision was: "
-                    f"\"{roots[0]['summary'] if roots else 'none found'}\". Configure ANTHROPIC_API_KEY for a full investigation."),
+        "summary": (f"The closest match to this incident is event e{symptom['id']}, in \"{session_title}\". {cause} "
+                    "This report was matched by keyword rules, without Claude, so treat it as a lead to check rather than a conclusion."),
         "severity": severity,
         "timeline": sorted(timeline, key=lambda t: t["ts"] or "~"),
         "causal_chain": chain,
@@ -141,15 +151,9 @@ def investigate_offline(store: Store, project_id: int, incident: dict[str, Any],
         "contributing_factors": [f"{f['title']}" for f in related_findings[:6]] or ["No detector findings in the session."],
         "blast_radius": ("Artifacts shaped by the same decisions: " + ", ".join(artifacts)) if artifacts else
                         "Unknown: no artifacts were linked to the decisions.",
-        "remediation": {
-            "immediate": ["Contain the exposed artifact (disable the endpoint, rotate any exposed credential)."],
-            "code_fix": [f"Review and fix: {a}" for a in artifacts[:5]] or ["Fix the code path named in the symptom event."],
-            "process_fixes": ["Add a CLAUDE.md rule that forbids the assumption above without explicit human confirmation.",
-                              "Require a human review gate for changes to auth, data access and secrets."],
-            "detection": ["Keep AIIR detectors running on new sessions; alert on high-risk decisions in these categories."],
-        },
+        "remediation": remediation,
         "confidence": "low",
-        "open_questions": ["Heuristic mode cannot judge causality; re-run with Claude enabled to confirm."],
+        "open_questions": ["Keyword rules cannot judge cause and effect. Run again with Claude to confirm."],
     }
 
 

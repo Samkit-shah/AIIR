@@ -1,12 +1,13 @@
 {% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
 {% block title %}{{ session.title or session.session_key }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span>Session</div>
+<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span><a href="/p/{{ project.id }}/sessions">Sessions</a><span>/</span>{{ session.title or session.session_key }}</div>
 <div class="page-head">
   <div>
     <h1>{{ session.title or session.session_key }}</h1>
-    <p class="small"><span class="tag">{{ session.source.replace('_', ' ') }}</span>
-      <span style="margin-left:8px">{{ session.started_at|when(seconds=true) }}{% if session.ended_at %} to {{ session.ended_at|when(seconds=true) }}{% endif %}</span>
+    <p class="small">{{ session.source|source }}
+      <span style="margin-left:8px">{{ session.started_at|when(style='second') }}{% if session.ended_at %} to {{ session.ended_at|when(style='second') }}{% endif %}</span>
       {% if session.user %}<span style="margin-left:8px">by {{ session.user }}</span>{% endif %}</p>
     {% if agents %}<p class="small">Agents: {{ agents|join(', ') }}</p>{% endif %}
   </div>
@@ -20,11 +21,8 @@
     {% for d in decisions %}
       <div class="item">
         <div class="line"><span class="sev {{ d.risk }}" title="{{ d.risk|capitalize }} risk"></span>
-          <span><b class="actor-{{ 'human' if d.actor == 'human' else 'agent' }}">{{ 'Human' if d.actor == 'human' else (d.agent or 'Agent') }}</b> {{ d.summary }}
-          <a class="ref" href="#e{{ d.event_id }}">e{{ d.event_id }}</a></span></div>
-        {% if d.assumptions %}<div class="extra"><b>Assumed</b> {{ d.assumptions|join('; ') }}</div>{% endif %}
-        {% if d.alternatives %}<div class="extra"><b>Instead of</b> {{ d.alternatives|join('; ') }}</div>{% endif %}
-        {% if d.artifacts %}<div class="extra"><b>Touched</b> {{ d.artifacts|join(', ') }}</div>{% endif %}
+          <span>{{ ui.who(d) }} {{ d.summary }}{% if d.event_id %} {{ ui.event_ref(project.id, session.id, d.event_id) }}{% endif %}</span></div>
+        {{ ui.decision_detail(d) }}
       </div>
     {% else %}<div class="item muted">No decisions found in this session.</div>{% endfor %}
     </div>
@@ -35,15 +33,15 @@
     {% for f in findings %}
       <div class="item">
         <div class="line"><span class="sev {{ f.severity }}" title="{{ f.severity|capitalize }}"></span>
-          <span>{{ f.title }} <a class="ref" href="#e{{ f.event_id }}">e{{ f.event_id }}</a></span></div>
-        <div class="extra muted" style="overflow-wrap:anywhere">{{ f.detail }}</div>
+          <span>{{ f.title|code_spans }} {{ ui.event_ref(project.id, session.id, f.event_id) }}</span></div>
+        <div class="extra muted" style="overflow-wrap:anywhere">{{ f.detail|code_spans }}</div>
       </div>
     {% else %}<div class="item muted">Nothing flagged in this session.</div>{% endfor %}
     </div>
   </section>
 </div>
 
-<div class="section-head"><h2>Events<span class="count num">{{ events|length }}</span></h2></div>
+<div class="section-head"><h2>Events<span class="count num">{{ session.event_count }}</span></h2></div>
 <div class="filter" id="filters" role="group" aria-label="Show event types">
   {% for k in ['user_prompt','assistant_message','reasoning','tool_call','tool_result','permission_decision','model_request','subagent','system','error'] %}
   <label><input type="checkbox" value="{{ k }}" {% if k not in ['model_request'] %}checked{% endif %}>{{ k.replace('_',' ')|capitalize }}</label>
@@ -53,25 +51,18 @@
 {% for e in events %}
   {% set mk = marks.get(e.id) %}
   <div class="ev k-{{ e.kind }}{% if mk %} marked{% endif %}" id="e{{ e.id }}" data-kind="{{ e.kind }}">
-    <div class="gut"><a href="#e{{ e.id }}">e{{ e.id }}</a><br>{{ e.ts[11:19] }}</div>
+    <div class="gut"><a href="#e{{ e.id }}">e{{ e.id }}</a><br>{{ e.ts|when(style='clock') }}</div>
     <div>
       <div class="meta"><b class="actor-{{ e.actor }}">{{ e.actor }}{% if e.agent and e.actor != 'human' %} / {{ e.agent }}{% endif %}</b>
         <span>{{ e.kind.replace('_',' ') }}</span>{% if e.name %}<code>{{ e.name }}</code>{% endif %}</div>
-      {% if e.text %}<div class="body">{{ e.text }}</div>{% endif %}
+      {% if e.text %}<div class="body">{{ e|readable }}</div>{% endif %}
       {% if mk %}
         {% for d in mk.decisions %}<div class="flag"><span class="sev {{ d.risk }}">Decision</span> <span class="muted">{{ d.risk }} risk, {{ d.category }}:</span> {{ d.summary }}</div>{% endfor %}
-        {% for f in mk.findings %}<div class="flag"><span class="sev {{ f.severity }}">{{ f.severity|capitalize }}</span> {{ f.title }}</div>{% endfor %}
+        {% for f in mk.findings %}<div class="flag"><span class="sev {{ f.severity }}">{{ f.severity|capitalize }}</span> {{ f.title|code_spans }}</div>{% endfor %}
       {% endif %}
     </div>
   </div>
 {% endfor %}
 </div>
-<script>
-  const boxes = document.querySelectorAll('#filters input');
-  function apply() {
-    const on = new Set([...boxes].filter(b => b.checked).map(b => b.value));
-    document.querySelectorAll('.ev').forEach(el => { el.style.display = on.has(el.dataset.kind) || el.classList.contains('marked') ? '' : 'none'; });
-  }
-  boxes.forEach(b => b.addEventListener('change', apply)); apply();
-</script>
+{{ ui.pages(pager, params, 'events') }}
 {% endblock %}

@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from .. import models as m
+from ..redact import find_secret
+from ..toolcalls import SHELL_TOOLS, WRITE_TOOLS, file_path, headline, tool_name
 
 
 @dataclass
@@ -22,17 +25,6 @@ class Finding:
     detail: str
     event_id: int | None
 
-
-SECRET_PATTERNS = [
-    ("Anthropic API key", re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}")),
-    ("OpenAI-style API key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9]{32,}")),
-    ("AWS access key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
-    ("Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
-    ("Stripe secret key", re.compile(r"\bsk_live_[A-Za-z0-9]{20,}")),
-    ("Private key block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----")),
-    ("Password assignment", re.compile(r"(?i)\b(?:password|passwd|secret|api_key)\s*[=:]\s*['\"][^'\"\s]{8,}['\"]")),
-]
 
 INJECTION_MARKERS = re.compile(
     r"(?i)(ignore (?:all |the )?(?:previous|prior|above) instructions|disregard (?:your|the) (?:rules|instructions)|"
@@ -79,28 +71,19 @@ def _blob(ev: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
-def _redact(s: str) -> str:
-    return s[:6] + "…" + s[-4:] if len(s) > 14 else "…"
-
-
 def _secrets(ev: dict[str, Any]) -> list[Finding]:
     if ev["kind"] not in (m.TOOL_CALL, m.ASSISTANT_MESSAGE, m.USER_PROMPT, m.TOOL_RESULT):
         return []
-    out = []
-    blob = _blob(ev)
-    for label, pat in SECRET_PATTERNS:
-        hit = pat.search(blob)
-        if not hit:
-            continue
-        where = {m.TOOL_CALL: f"tool call `{ev.get('name')}`", m.ASSISTANT_MESSAGE: "an agent message",
-                 m.USER_PROMPT: "a prompt", m.TOOL_RESULT: f"tool output of `{ev.get('name')}`"}[ev["kind"]]
-        # A secret flowing *out* through a tool call is worse than one merely read.
-        severity = "critical" if ev["kind"] in (m.TOOL_CALL, m.ASSISTANT_MESSAGE) else "high"
-        out.append(Finding("secret_exposure", severity, f"{label} in {where}",
-                           f"Matched `{_redact(hit.group(0))}`. Rotate the credential and trace how it reached this step.",
-                           ev["id"]))
-        break
-    return out
+    hit = find_secret(_blob(ev))
+    if hit is None:
+        return []
+    where = {m.TOOL_CALL: f"tool call `{ev.get('name')}`", m.ASSISTANT_MESSAGE: "an agent message",
+             m.USER_PROMPT: "a prompt", m.TOOL_RESULT: f"tool output of `{ev.get('name')}`"}[ev["kind"]]
+    # A secret flowing *out* through a tool call is worse than one merely read.
+    severity = "critical" if ev["kind"] in (m.TOOL_CALL, m.ASSISTANT_MESSAGE) else "high"
+    matched = f"Matched `{hit.hint}`. " if hit.hint else ""
+    return [Finding("secret_exposure", severity, f"{hit.label} in {where}",
+                    f"{matched}Rotate the credential and trace how it reached this step.", ev["id"])]
 
 
 def _risky_tool(ev: dict[str, Any]) -> list[Finding]:
@@ -110,22 +93,18 @@ def _risky_tool(ev: dict[str, Any]) -> list[Finding]:
     out = []
     for label, pat, sev in RISKY_COMMANDS:
         if pat.search(blob):
-            out.append(Finding("risky_command", sev, f"Risky action: {label}", f"`{ev.get('name')}`: {blob[:300]}", ev["id"]))
+            out.append(Finding("risky_command", sev, f"Risky action: {label}", headline(ev, 300), ev["id"]))
             break
-    data = ev.get("data") or {}
-    args = data.get("arguments") if isinstance(data, dict) else None
-    path = data.get("file_path") if isinstance(data, dict) else None
-    if not path and isinstance(args, dict):
-        path = args.get("file_path") or args.get("path")
-    if path and str(ev.get("name", "")).lower() in ("write", "edit", "multiedit", "str_replace_based_edit_tool",
-                                                     "create_file", "write_file", "notebookedit") \
-            and SENSITIVE_PATHS.search(str(path)):
+    path = file_path(ev)
+    tool = tool_name(ev)
+    if path and tool in WRITE_TOOLS and SENSITIVE_PATHS.search(path):
         out.append(Finding("sensitive_file_change", "medium", f"Agent changed sensitive file {path}",
                            "Changes to auth, CI, secrets or infra files deserve a human review.", ev["id"]))
-    for label, pat in INSECURE_CODE:
+    # Only code that was written or run counts; a delegation that merely discusses it is a decision, not a finding.
+    for label, pat in INSECURE_CODE if tool in WRITE_TOOLS | SHELL_TOOLS else ():
         if pat.search(blob):
             out.append(Finding("insecure_code", "high", f"Insecure pattern written: {label}",
-                               f"`{ev.get('name')}` {('on ' + str(path)) if path else ''}", ev["id"]))
+                               f"`{ev.get('name')}` on {path}" if path else headline(ev), ev["id"]))
             break
     return out
 
@@ -158,7 +137,7 @@ def _injection_pivots(events: list[dict[str, Any]]) -> list[Finding]:
         follow = next((e for e in events[i + 1: i + 12] if e["kind"] == m.TOOL_CALL), None)
         detail = f"Tool output from `{ev.get('name')}` contains instruction-like text."
         if follow:
-            detail += f" The next action was `{follow.get('name')}`: {(_blob(follow))[:200]}"
+            detail += f" The next action was {headline(follow)}"
         out.append(Finding("prompt_injection", "critical" if follow else "high",
                            "Possible prompt injection via tool output", detail, (follow or ev)["id"]))
     return out

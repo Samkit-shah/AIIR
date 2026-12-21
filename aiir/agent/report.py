@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 REPORT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -76,27 +78,48 @@ REPORT_SCHEMA = {
 }
 
 
-def to_markdown(incident: dict, report: dict) -> str:
+REMEDIATION_LABELS = {"immediate": "Do now", "code_fix": "Fix the code",
+                      "process_fixes": "Stop agents repeating it", "detection": "Catch it next time"}
+
+
+def _ref(item: dict[str, Any]) -> str:
+    return f" (e{item['event_id']})" if item.get("event_id") else ""
+
+
+def to_markdown(incident: dict[str, Any], report: dict[str, Any], actions: list[dict[str, Any]] | None = None,
+                notes: list[dict[str, Any]] | None = None) -> str:
+    """The full report, with the state of the response when ``actions`` and ``notes`` are given."""
+    by = {"claude": "Claude", "heuristic": "rules only"}.get(incident.get("mode") or "", "unknown")
     lines = [f"# Incident report: {incident['title']}", "",
              f"**Severity:** {report.get('severity', '?')}  ·  **Confidence:** {report.get('confidence', '?')}"
-             f"  ·  **Mode:** {incident.get('mode') or '?'}", "", "## Summary", "", report.get("summary", ""), ""]
-    lines += ["## Root-cause decisions", ""]
+             f"  ·  **Investigated by:** {by}  ·  **Response:** {incident.get('response_status', 'open')}"]
+    evidence = report.get("evidence")
+    if evidence:
+        lines.append(f"\n**Evidence:** {evidence['verified']} of {evidence['cited']} references verified against stored telemetry")
+        lines += [f"- Unsupported: {gap}" for gap in evidence.get("gaps", [])]
+    lines += ["", "## Reported", "", incident["description"], "", "## Summary", "", report.get("summary", ""), "",
+              "## Root-cause decisions", ""]
     for rc in report.get("root_cause_decisions", []):
-        lines += [f"- **{rc['actor']}** (event e{rc['event_id']}): {rc['decision']}",
+        lines += [f"- **{rc['actor']}**{_ref(rc)}: {rc['decision']}",
                   f"  - Flawed assumption: {rc['flawed_assumption']}",
-                  f"  - Counterfactual: {rc['counterfactual']}"]
-    lines += ["", "## Causal chain", ""]
-    for st in report.get("causal_chain", []):
-        lines.append(f"{st['step']}. **{st['actor']}** (e{st['event_id']}): {st['what']} — {st['why_it_mattered']}")
-    lines += ["", "## Timeline", ""]
-    for t in report.get("timeline", []):
-        lines.append(f"- `{t['ts']}` (e{t['event_id']}) {t['description']}")
+                  f"  - Had it gone the other way: {rc['counterfactual']}"]
+    lines += ["", "## How it happened", ""]
+    for number, st in enumerate(report.get("causal_chain", []), start=1):
+        lines.append(f"{number}. **{st['actor']}**{_ref(st)}: {st['what']} *{st['why_it_mattered']}*")
+    lines += ["", "## Timeline (UTC)", ""]
+    lines += [f"- `{t['ts']}`{_ref(t)} {t['description']}" for t in report.get("timeline", [])]
     lines += ["", "## Contributing factors", ""] + [f"- {x}" for x in report.get("contributing_factors", [])]
     lines += ["", "## Blast radius", "", report.get("blast_radius", "")]
-    rem = report.get("remediation", {})
-    for key, label in (("immediate", "Immediate actions"), ("code_fix", "Code fixes"),
-                       ("process_fixes", "Agent process fixes"), ("detection", "Detection")):
-        lines += ["", f"## {label}", ""] + [f"- {x}" for x in rem.get(key, [])]
+    done = {(a["category"], a["text"]) for a in actions or [] if a["done_at"]}
+    if actions is None:
+        listed = report.get("remediation", {})
+    else:
+        listed = {c: [a["text"] for a in actions if a["category"] == c] for c in REMEDIATION_LABELS}
+    for category, label in REMEDIATION_LABELS.items():
+        lines += ["", f"## {label}", ""]
+        lines += [f"- [{'x' if (category, x) in done else ' '}] {x}" for x in listed.get(category, [])]
     if report.get("open_questions"):
         lines += ["", "## Open questions", ""] + [f"- {x}" for x in report["open_questions"]]
+    if notes:
+        lines += ["", "## Response log (UTC)", ""] + [f"- `{n['ts']}` {n['text']}" for n in notes]
     return "\n".join(lines) + "\n"

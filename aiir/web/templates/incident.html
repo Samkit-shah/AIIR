@@ -1,13 +1,12 @@
 {% extends "base.html" %}
+{% import "_macros.html" as ui with context %}
 {% block title %}{{ incident.title }}{% endblock %}
 {% block head %}{% if incident.status in ['queued', 'running'] %}<noscript><meta http-equiv="refresh" content="4"></noscript>{% endif %}{% endblock %}
 {% block content %}
-{% set live = incident.status in ['queued', 'running'] %}
-{% set status_label = {'open': 'Not investigated', 'queued': 'Queued', 'running': 'Investigating', 'done': 'Investigated', 'failed': 'Failed'}.get(incident.status, incident.status) %}
-{% macro evlink(eid) %}{% if eid and events.get(eid) %}<a class="ref" href="/p/{{ project.id }}/sessions/{{ events[eid].session_id }}#e{{ eid }}" title="Open event {{ eid }} in its session">e{{ eid }}</a>{% elif eid %}<span class="ref dim">e{{ eid }}</span>{% endif %}{% endmacro %}
-{% macro term_line(e) %}<div class="tl k-{{ e.kind }}"><span class="ts" data-ts="{{ e.ts }}">{{ e.ts[11:19] }}</span><span class="glyph"></span><span class="tx">{{ e.text }}</span></div>{% endmacro %}
+{% macro evlink(eid) %}{% if eid and events.get(eid) %}{{ ui.event_ref(project.id, events[eid].session_id, eid) }}{% endif %}{% endmacro %}
+{% macro term_line(e) %}<div class="tl k-{{ e.kind }}"><span class="ts">{{ e.ts|when(style='clock') }}</span><span class="glyph"></span><span class="tx">{{ e.text }}</span></div>{% endmacro %}
 
-<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span>Incident {{ incident.id }}</div>
+<div class="crumbs"><a href="/">Projects</a><span>/</span><a href="/p/{{ project.id }}">{{ project.name }}</a><span>/</span><a href="/p/{{ project.id }}/incidents">Incidents</a><span>/</span>{{ incident.id }}</div>
 <div class="page-head">
   <div><h1>{{ incident.title }}</h1></div>
 </div>
@@ -21,12 +20,13 @@
     {% elif live and not report %}
       <div class="banner" style="margin-top:20px">Investigating. Each step appears in the log below as it happens; a full Claude investigation usually takes one to three minutes.</div>
     {% endif %}
+    {% if incident.status == 'cancelled' and not report %}<div class="banner" style="margin-top:20px">This investigation was cancelled. You can run it again at any time.</div>{% endif %}
     {% if incident.status == 'failed' %}<div class="banner error" style="margin-top:20px"><div><b>The investigation stopped.</b> {{ incident.error }}</div></div>{% endif %}
 
     {% if live or log_entries %}
     <details class="log" style="margin-top:22px" {% if live or incident.status == 'failed' %}open{% endif %}>
       <summary>{% if live %}Live investigation log{% else %}Investigation log <span class="muted num">{{ log_entries|length }} steps</span>{% endif %}</summary>
-      <div class="term" id="term" data-live="{{ 'true' if live else 'false' }}"
+      <div class="term" id="term" data-live="{{ 'true' if live else 'false' }}" data-last="{{ log_entries[-1].id if log_entries else 0 }}"
            data-url="/p/{{ project.id }}/incidents/{{ incident.id }}/log" data-status="{{ incident.status }}">
         <div class="term-bar"><span>aiir investigate {{ incident.id }}</span>
           <span class="term-state" id="term-state">{% if live %}<span class="status running"><span class="dot"></span></span>{{ incident.status }} <span id="term-elapsed" class="num"></span>{% else %}{{ incident.status }}{% endif %}</span></div>
@@ -36,52 +36,23 @@
         </div>
       </div>
     </details>
-    <script>
-    (function () {
-      var term = document.getElementById('term'); if (!term) return;
-      var body = document.getElementById('term-body'), cursor = document.getElementById('term-cursor');
-      var pad = function (n) { return (n < 10 ? '0' : '') + n; };
-      var fmt = function (iso) { var d = new Date(iso); return isNaN(d) ? '' : pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
-      body.querySelectorAll('.ts[data-ts]').forEach(function (el) { el.textContent = fmt(el.dataset.ts); });
-      var lastId = {{ log_entries[-1].id if log_entries else 0 }};
-      var stick = function () { return body.scrollHeight - body.scrollTop - body.clientHeight < 40; };
-      body.scrollTop = body.scrollHeight;
-      if (term.dataset.live !== 'true') return;
-      var first = body.querySelector('.ts[data-ts]'), started = first ? new Date(first.dataset.ts) : new Date();
-      var elapsed = document.getElementById('term-elapsed');
-      setInterval(function () { var s = Math.max(0, Math.round((Date.now() - started) / 1000)); elapsed.textContent = Math.floor(s / 60) + 'm ' + pad(s % 60) + 's'; }, 1000);
-      function add(e) {
-        var row = document.createElement('div'); row.className = 'tl k-' + e.kind;
-        var ts = document.createElement('span'); ts.className = 'ts'; ts.textContent = fmt(e.ts);
-        var g = document.createElement('span'); g.className = 'glyph';
-        var tx = document.createElement('span'); tx.className = 'tx'; tx.textContent = e.text;
-        row.append(ts, g, tx); body.insertBefore(row, cursor);
-      }
-      function poll() {
-        fetch(term.dataset.url + '?after=' + lastId, { headers: { Accept: 'application/json' } })
-          .then(function (r) { return r.json(); })
-          .then(function (d) {
-            var follow = stick();
-            d.entries.forEach(function (e) { add(e); lastId = e.id; });
-            if (follow) body.scrollTop = body.scrollHeight;
-            if (d.status !== 'queued' && d.status !== 'running') { setTimeout(function () { location.reload(); }, 1200); return; }
-            setTimeout(poll, 1200);
-          })
-          .catch(function () { setTimeout(poll, 4000); });
-      }
-      setTimeout(poll, 800);
-    })();
-    </script>
     {% endif %}
 
     {% if report %}
     <h2>Summary</h2>
     <p class="lede">{{ report.summary }}</p>
 
+    {% if report.evidence %}
+    <p class="evidence{% if report.evidence.removed %} partial{% endif %}">
+      {% if report.evidence.removed %}{{ report.evidence.verified }} of {{ report.evidence.cited }} evidence references exist in the stored telemetry. The other {{ report.evidence.removed|length }} did not and were removed, so read the conclusions with care.
+      {% else %}All {{ report.evidence.cited }} evidence references were checked against the stored telemetry.{% endif %}
+      {% if report.evidence.gaps %}Still unsupported: {{ report.evidence.gaps|join('; ') }}.{% endif %}</p>
+    {% endif %}
+
     <h2>Root-cause decisions</h2>
     {% for rc in report.root_cause_decisions %}
     <div class="cause">
-      <div class="cause-head"><span class="who">{{ rc.actor }}</span>{{ evlink(rc.event_id) }}{% if rc.decision_id %}<span class="small muted">decision {{ rc.decision_id }}</span>{% endif %}</div>
+      <div class="cause-head"><span class="who">{{ rc.actor }}</span>{{ evlink(rc.event_id) }}</div>
       <dl>
         <dt>Decided</dt><dd>{{ rc.decision }}</dd>
         <dt>Flawed assumption</dt><dd>{{ rc.flawed_assumption }}</dd>
@@ -100,48 +71,83 @@
     </ol>
     {% endif %}
 
-    <h2>What to change</h2>
-    {% set rem = report.remediation or {} %}
+    {% set done = actions|selectattr('done_at')|list|length %}
+    <div class="section-head" id="response"><h2>What to change</h2>{% if actions %}<span class="small muted num">{{ done }} of {{ actions|length }} done</span>{% endif %}</div>
     <div class="fixes">
-      <section><h3>Do now</h3><ul>{% for x in rem.immediate %}<li>{{ x }}</li>{% else %}<li class="muted">Nothing listed</li>{% endfor %}</ul></section>
-      <section><h3>Fix the code</h3><ul>{% for x in rem.code_fix %}<li>{{ x }}</li>{% else %}<li class="muted">Nothing listed</li>{% endfor %}</ul></section>
-      <section><h3>Stop agents repeating it</h3><ul>{% for x in rem.process_fixes %}<li>{{ x }}</li>{% else %}<li class="muted">Nothing listed</li>{% endfor %}</ul></section>
-      <section><h3>Catch it next time</h3><ul>{% for x in rem.detection %}<li>{{ x }}</li>{% else %}<li class="muted">Nothing listed</li>{% endfor %}</ul></section>
+      {% for label, items in action_groups %}
+      <section><h3>{{ label }}</h3>
+        {% if items %}<ul class="checklist">{% for a in items %}
+          <li><form method="post" action="/p/{{ project.id }}/incidents/{{ incident.id }}/actions/{{ a.id }}">
+            <input type="hidden" name="done" value="{{ 'false' if a.done_at else 'true' }}">
+            <button type="submit" class="tick" role="checkbox" aria-checked="{{ 'true' if a.done_at else 'false' }}"><span class="box" aria-hidden="true"></span><span>{{ a.text|code_spans }}</span></button></form></li>
+        {% endfor %}</ul>{% else %}<p class="muted">Nothing listed</p>{% endif %}
+      </section>
+      {% endfor %}
     </div>
+    {% if report.remediation.process_fixes %}
+    <div class="row" style="margin-top:10px"><button type="button" class="secondary" data-copy="## Rules from incident: {{ incident.title }}
+{% for x in report.remediation.process_fixes %}
+- {{ x }}{% endfor %}
+">Copy agent rules for CLAUDE.md</button></div>
+    {% endif %}
 
     {% if report.blast_radius %}<h2>Blast radius</h2><p>{{ report.blast_radius }}</p>{% endif %}
-    {% if report.contributing_factors %}<h2>Contributing factors</h2><ul>{% for x in report.contributing_factors %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if report.contributing_factors %}<h2>Contributing factors</h2><ul>{% for x in report.contributing_factors %}<li>{{ x|code_spans }}</li>{% endfor %}</ul>{% endif %}
 
     {% if report.timeline %}
     <h2>Timeline</h2>
     <table class="table when-table">
-      <tbody>{% for t in report.timeline %}<tr><td>{{ t.ts|when(seconds=true) }}</td><td>{{ evlink(t.event_id) }}</td><td>{{ t.description }}</td></tr>{% endfor %}</tbody>
+      <tbody>{% for t in report.timeline %}<tr><td>{{ t.ts|when(style='second') }}</td><td>{{ evlink(t.event_id) }}</td><td>{{ t.description }}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
 
     {% if report.open_questions %}<h2>Open questions</h2><ul>{% for x in report.open_questions %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
     {% endif %}
+
+    <h2 id="activity">Response log</h2>
+    {% if notes %}
+    <table class="table when-table">
+      <tbody>{% for n in notes %}<tr><td>{{ n.ts|when }}</td><td colspan="2" class="note-{{ n.kind }}">{{ n.text }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    <form method="post" action="/p/{{ project.id }}/incidents/{{ incident.id }}/notes" class="note-form">
+      <textarea name="text" required maxlength="8000" aria-label="Note" placeholder="Record what you did, who you told, what you ruled out"></textarea>
+      <button type="submit" class="secondary">Add note</button>
+    </form>
   </div>
 
   <aside class="facts panel">
     <div class="panel-body">
+      <h3>Response</h3>
+      <form method="post" action="/p/{{ project.id }}/incidents/{{ incident.id }}/status" class="segments" role="group" aria-label="Response status">
+        {% for key, label in response_labels.items() %}<button type="submit" name="status" value="{{ key }}" aria-pressed="{{ 'true' if incident.response_status == key else 'false' }}">{{ label }}</button>{% endfor %}
+      </form>
+    </div>
+    <div class="panel-body">
       <dl>
-        <dt>Status</dt><dd><span class="status {{ incident.status }}"><span class="dot"></span>{{ status_label }}</span></dd>
+        <dt>Investigation</dt><dd>{{ ui.run_status(incident.status) }}</dd>
         {% if report %}
-        <dt>Severity</dt><dd><span class="sev {{ report.severity }}">{{ report.severity|capitalize }}</span></dd>
+        <dt>Severity</dt><dd>{{ ui.sev(report.severity) }}</dd>
         <dt>Confidence</dt><dd>{{ report.confidence|capitalize }}</dd>
         {% endif %}
         {% if incident.mode %}<dt>Investigated by</dt><dd>{{ 'Claude' if incident.mode == 'claude' else 'Rules only' }}</dd>{% endif %}
         <dt>Opened</dt><dd class="num">{{ incident.created_at|when }}</dd>
+        {% if incident.usage %}<dt>Tokens used</dt><dd class="num" title="{{ '{:,}'.format(incident.usage.cache_read_input_tokens) }} more were read from cache">{{ '{:,}'.format(incident.usage.input_tokens + incident.usage.cache_creation_input_tokens + incident.usage.output_tokens) }}</dd>{% endif %}
       </dl>
     </div>
     <div class="panel-body">
+      {% if live %}
+      <form method="post" action="/p/{{ project.id }}/incidents/{{ incident.id }}/cancel"><button type="submit" class="secondary">Cancel investigation</button></form>
+      <p class="hint">Stops after the step in progress.</p>
+      {% else %}
+      {% if report %}<a class="btn secondary" style="margin-bottom:8px" href="/p/{{ project.id }}/incidents/{{ incident.id }}/report.md" download>Download report</a>{% endif %}
       <form method="post" action="/p/{{ project.id }}/incidents/{{ incident.id }}/run">
-        <input type="password" name="api_key" autocomplete="off" placeholder="API key (optional)" aria-label="Anthropic API key for this run">
-        <button type="submit" class="{{ 'secondary' if report or live else '' }}">{% if report %}Run again{% else %}Run investigation{% endif %}</button>
+        <button type="submit" class="{{ 'secondary' if report else '' }}">{% if report %}Run again{% else %}Run investigation{% endif %}</button>
+        <details class="key"><summary>{{ 'Use a different API key' if llm_enabled() else 'Add an API key to use Claude' }}</summary>
+          <input type="password" name="api_key" autocomplete="off" placeholder="sk-ant-…" aria-label="Anthropic API key for this run">
+          <p class="hint">Used for this run only and never stored.</p></details>
       </form>
-      {% if report %}<a class="btn secondary" style="margin-top:8px" href="/p/{{ project.id }}/incidents/{{ incident.id }}/report.md" download>Download report (.md)</a>{% endif %}
-      <p class="hint">A key entered here is used for this run only and never stored.</p>
+      {% endif %}
     </div>
   </aside>
 </div>
