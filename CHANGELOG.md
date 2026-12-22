@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+* AIIR reads standard OpenTelemetry from any agent: spans and events that follow the GenAI conventions (`gen_ai.*`), and log events under a tool's own names, recognised by the fields they carry. Previously anything outside Claude's own format was dropped. Checked against real output from Codex 0.179.0, the OpenAI Agents SDK and the OpenAI Python SDK.
+
+### Fixed
+
+* A second copy of an event now fills in text the first one lacked, instead of being ignored.
+* Session titles are shortened after redaction, so part of a credential can no longer be left in one.
+* The investigation log counted every line of a decision as a separate decision. It now counts decisions, findings and events.
+
 ## 0.2.0
 
 ### Before you upgrade

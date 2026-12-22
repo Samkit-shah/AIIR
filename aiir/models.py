@@ -49,7 +49,7 @@ class Event:
     session_key: str
     ts: str  # ISO 8601, UTC
     kind: str
-    source: str  # e.g. claude_platform_otel, claude_code_otel, claude_code_transcript
+    source: str  # e.g. claude_platform_otel, claude_code_otel, claude_code_transcript, opentelemetry
     actor: str = "agent"  # human | agent | tool | system
     agent: str | None = None  # agent / subagent name when known
     name: str | None = None  # tool name, span name, model, ...

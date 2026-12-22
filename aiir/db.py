@@ -141,7 +141,7 @@ class Store:
 
     # ---- ingestion -----------------------------------------------------
     def save_batch(self, project_id: int, batch: ParsedBatch) -> dict[str, int]:
-        """Upsert sessions and insert events, skipping duplicates. Returns counts."""
+        """Upsert sessions and insert events. A repeat of an event only fills in text the first copy lacked. Returns counts."""
         inserted = 0
         touched: set[int] = set()
         with self._transaction():
@@ -167,7 +167,9 @@ class Store:
                        (project_id, session_id, ts, kind, source, actor, agent, name, text, data,
                         trace_id, span_id, parent_span_id, ref)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                       ON CONFLICT (session_id, ref) DO NOTHING""",
+                       ON CONFLICT (session_id, ref) DO UPDATE SET
+                         text = excluded.text, data = json_patch(events.data, excluded.data)
+                       WHERE events.text IS NULL AND excluded.text IS NOT NULL""",
                     (
                         project_id,
                         sid,
@@ -213,10 +215,10 @@ class Store:
         return self._all("SELECT * FROM ingestions WHERE project_id = ? ORDER BY id DESC LIMIT ?", (project_id, limit))
 
     def session_key_for_trace(self, project_id: int, trace_id: str) -> str | None:
-        """The named session a trace already belongs to, if an earlier batch established one."""
+        """The session a trace already belongs to from an earlier batch, a named one if there is one."""
         row = self._one(
             """SELECT s.session_key FROM events e JOIN sessions s ON s.id = e.session_id
-               WHERE e.project_id = ? AND e.trace_id = ? AND s.session_key NOT LIKE 'trace:%' LIMIT 1""",
+               WHERE e.project_id = ? AND e.trace_id = ? ORDER BY s.session_key LIKE 'trace:%' LIMIT 1""",
             (project_id, trace_id),
         )
         return row["session_key"] if row else None

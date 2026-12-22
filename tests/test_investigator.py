@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from aiir.agent import InvestigationCancelled, run_incident
+from aiir.agent.progress import describe_result
+from aiir.agent.tools import Toolbox
 from aiir.demo import load_demo
 from aiir.ingest import Ingestor
 
@@ -300,3 +302,18 @@ def test_cancelling_stops_between_steps(store):
         run_incident(store, iid, client, "claude-opus-5-5", echo=echo)
     assert store.get_incident(iid)["status"] == "cancelled"
     assert len(client.calls) == 1 and seen[-1] == "error"
+
+
+def test_the_log_counts_records_not_the_lines_they_span(store):
+    p = load_demo(store)
+    tools = Toolbox(store, p["id"])
+    sid = store.list_sessions(p["id"])[0]["id"]
+    decisions, findings = store.decisions_for_project(p["id"]), store.findings_for_project(p["id"])
+    listed = tools.run("list_decisions", {})
+    assert len(listed.splitlines()) > len(decisions)
+    assert describe_result("list_decisions", listed).startswith(f"{len(decisions)} decisions; ")
+    assert describe_result("list_findings", tools.run("list_findings", {})).startswith(f"{len(findings)} findings; ")
+    assert describe_result("list_sessions", tools.run("list_sessions", {})).startswith("3 sessions; ")
+    first_page = tools.run("get_timeline", {"session_id": sid, "limit": 2})  # ends with a "more events" line
+    assert describe_result("get_timeline", first_page).startswith("2 events; ")
+    assert describe_result("get_playbook", "one\ntwo").startswith("2 lines; ")

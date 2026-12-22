@@ -186,7 +186,7 @@ footer{font-size:14px}
 </div></section>
 
 <section class="band panel" id="sources"><div class="wrap">
-  <h2>Sources: five ways evidence gets in</h2>
+  <h2>Sources: six ways evidence gets in</h2>
   <div class="scroll"><table class="stack">
     <thead><tr><th>Source</th><th>How it arrives</th><th>What AIIR gets from it</th><th>Caveat</th></tr></thead>
     <tbody id="srcrows"></tbody>
@@ -209,7 +209,7 @@ export OTEL_LOG_USER_PROMPTS=1 OTEL_LOG_ASSISTANT_RESPONSES=1 OTEL_LOG_TOOL_DETA
 # optional beta spans with tool output
 export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp OTEL_LOG_TOOL_CONTENT=1</code></pre></div>
   <h3>How a platform span becomes events</h3>
-  <p>The mapper reads OpenTelemetry GenAI attributes. Session identity comes from <code>anthropic.session.id</code> or <code>gen_ai.conversation.id</code>; a trace with neither is matched to an existing session by trace id, or kept as <code>trace:&lt;id&gt;</code>. The agent name is inherited by walking up the parent-span chain to the nearest <code>gen_ai.agent.name</code>.</p>
+  <p>The mapper reads OpenTelemetry GenAI attributes. Session identity comes from <code>anthropic.session.id</code>, <code>gen_ai.conversation.id</code> or <code>session.id</code>; a trace with none of them is matched to an existing session by trace id, or kept as <code>trace:&lt;id&gt;</code>. The agent name is inherited by walking up the parent-span chain to the nearest <code>gen_ai.agent.name</code>.</p>
   <div class="scroll"><table class="stack"><thead><tr><th>Span name</th><th>Becomes</th><th>Attributes read</th></tr></thead><tbody id="spanrows"></tbody></table></div>
 </div></section>
 
@@ -462,11 +462,12 @@ $('concepts').innerHTML=[
 ].map(([t,d])=>`<div class="kv"><b>${t}</b>${d}</div>`).join('');
 
 $('srcrows').innerHTML=[
+ ['Any agent, with OpenTelemetry','OTLP/HTTP traces and log events, protobuf or JSON','Whatever follows the GenAI conventions (gen_ai.*): prompts, answers, tool calls and results, agent runs. Events under a tool\'s own names, such as Codex\'s, are read by the fields they carry','Message content is opt-in for the sender'],
  ['Claude API, Managed Agents, Agent SDK','OTLP/HTTP protobuf traces pushed by the Claude Console','Prompts, model output and reasoning, tool and MCP calls with arguments and results, policy permission verdicts, agent turns, compaction','Needs “Full content” mode; public HTTPS on 443 only'],
  ['Claude Code telemetry','OTLP logs (and optional beta spans), protobuf or JSON','user_prompt, assistant_response, tool_decision, tool_result, api_request with tokens and cost, subagent_completed, permission mode changes','Prompt and response text only with the OTEL_LOG_* flags'],
  ['Claude Code transcripts','Upload ~/.claude/projects/…/&lt;session&gt;.jsonl','The richest source: full messages, tool inputs and outputs, and sidechain subagents with their names','Local files, uploaded after the fact'],
  ['claude.ai','Upload conversations.json from Settings → Privacy → Export data','Human and assistant turns and tool use','No live telemetry exists for claude.ai'],
- ['Any agent','AIIR JSONL: one event per line with session, ts, kind, actor, agent, name, text, data','Whatever the framework records','You write the exporter']
+ ['Any agent, without OpenTelemetry','AIIR JSONL: one event per line with session, ts, kind, actor, agent, name, text, data','Whatever the framework records','You write the exporter']
 ].map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
 
 $('spanrows').innerHTML=[

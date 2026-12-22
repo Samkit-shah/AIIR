@@ -12,9 +12,11 @@ from ..db import Store
 from ..models import ParsedBatch
 from ..redact import Redactor
 from . import mappers
+from .normalize import SessionResolver
 from .otlp import OTLPDecodeError, decode_logs, decode_traces
 
 MAX_TEXT = 20_000
+MAX_TITLE = 80
 
 
 class UnsupportedFormat(ValueError):
@@ -30,18 +32,19 @@ class Ingestor:
 
     def otlp_traces(self, project_id: int, body: bytes, content_type: str | None = None,
                     content_encoding: str | None = None) -> dict[str, int]:
-        def resolve(trace_id: str | None) -> str | None:
-            return self._store.session_key_for_trace(project_id, trace_id) if trace_id else None
-
         with _malformed_as(OTLPDecodeError, "OTLP trace export"):
-            batch = mappers.map_spans(decode_traces(body, content_type, content_encoding), resolve)
+            batch = mappers.map_spans(decode_traces(body, content_type, content_encoding), self._sessions_of(project_id))
         return self._save(project_id, batch, body, "otlp", None, "otlp_traces")
 
     def otlp_logs(self, project_id: int, body: bytes, content_type: str | None = None,
                   content_encoding: str | None = None) -> dict[str, int]:
         with _malformed_as(OTLPDecodeError, "OTLP log export"):
-            batch = mappers.map_claude_code_logs(decode_logs(body, content_type, content_encoding))
+            batch = mappers.map_logs(decode_logs(body, content_type, content_encoding), self._sessions_of(project_id))
         return self._save(project_id, batch, body, "otlp", None, "otlp_logs")
+
+    def _sessions_of(self, project_id: int) -> SessionResolver:
+        """Looks up the session that earlier batches gave a trace."""
+        return lambda trace_id: self._store.session_key_for_trace(project_id, trace_id)
 
     def file(self, project_id: int, content: bytes, filename: str = "upload") -> dict[str, Any]:
         with _malformed_as(UnsupportedFormat, "file"):
@@ -54,6 +57,8 @@ class Ingestor:
             self._redactor.batch(batch)
         for event in batch.events:
             event.text = _clip(event.text)
+        for info in batch.sessions.values():
+            info.title = info.title[:MAX_TITLE] if info.title else info.title
         counts = self._store.save_batch(project_id, batch)
         if batch.events:
             self._store.record_ingestion(project_id, channel=channel, name=name, fmt=fmt, size=len(raw),
@@ -106,7 +111,7 @@ def parse_file(content: bytes, filename: str = "upload") -> tuple[str, ParsedBat
         # Protobuf accepts bytes of the wrong message type, so only events prove which signal this is.
         readers: tuple[tuple[str, Callable[[bytes], ParsedBatch]], ...] = (
             ("otlp_traces", lambda raw: mappers.map_spans(decode_traces(raw))),
-            ("otlp_logs", lambda raw: mappers.map_claude_code_logs(decode_logs(raw))))
+            ("otlp_logs", lambda raw: mappers.map_logs(decode_logs(raw))))
         for name, read in readers:
             with suppress(OTLPDecodeError, UnicodeDecodeError):
                 batch = read(content)
@@ -125,7 +130,7 @@ def parse_file(content: bytes, filename: str = "upload") -> tuple[str, ParsedBat
     if isinstance(whole, dict) and "resourceSpans" in whole:
         return "otlp_traces", mappers.map_spans(decode_traces(content, "application/json"))
     if isinstance(whole, dict) and "resourceLogs" in whole:
-        return "otlp_logs", mappers.map_claude_code_logs(decode_logs(content, "application/json"))
+        return "otlp_logs", mappers.map_logs(decode_logs(content, "application/json"))
     if isinstance(whole, list) and whole and isinstance(whole[0], dict) and "chat_messages" in whole[0]:
         return "claude_ai_export", mappers.map_claude_ai_export(whole)
     if isinstance(whole, dict) and "chat_messages" in whole:
@@ -146,7 +151,7 @@ def parse_file(content: bytes, filename: str = "upload") -> tuple[str, ParsedBat
             else:
                 records += decode_logs(raw, "application/json")
         batch = mappers.map_spans(spans)
-        batch.extend(mappers.map_claude_code_logs(records))
+        batch.extend(mappers.map_logs(records, spans=spans))
         return "otlp_jsonl", batch
     if any("message" in ln and ("sessionId" in ln or ln.get("type") in ("user", "assistant")) for ln in lines):
         return "claude_code_transcript", mappers.map_claude_code_transcript(lines, fallback_session=stem)

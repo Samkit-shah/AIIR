@@ -12,6 +12,7 @@ A progress callback takes ``(kind, text)``. Kinds:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -54,6 +55,16 @@ def describe_call(name: str, args: dict[str, Any]) -> str:
     return f"{name}({_clip(str(args), 120)})"
 
 
+# What each listing tool returns, and how one record starts. A record can span several lines.
+_RECORDS = {
+    "list_sessions": ("session", r"session \d+:"),
+    "list_findings": ("finding", r"\[[a-z]+\]"),
+    "search_events": ("matching event", r"\[e\d+\]"),
+    "get_timeline": ("event", r"\[e\d+\]"),
+    "list_decisions": ("decision", r"\[d\d+\]"),
+}
+
+
 def describe_result(name: str, out: str) -> str:
     """One line on what a tool returned, so the log shows evidence, not just intent."""
     text = (out or "").strip()
@@ -64,11 +75,9 @@ def describe_result(name: str, out: str) -> str:
         return _clip(first, 160)
     if name == "get_event":
         return _clip(first, 160)
-    lines = len(text.splitlines())
-    noun = {"list_sessions": "session", "list_findings": "finding", "search_events": "matching event",
-            "get_timeline": "event", "list_decisions": "decision", "trace_artifact": "line",
-            "get_playbook": "line"}.get(name, "line")
-    return f"{lines} {noun}{'' if lines == 1 else 's'}; first: {_clip(first, 120)}"
+    noun, start = _RECORDS.get(name, ("line", ""))
+    count = len(re.findall(rf"^{start}", text, re.MULTILINE))
+    return f"{count} {noun}{'' if count == 1 else 's'}; first: {_clip(first, 120)}"
 
 
 def _clip(s: str, n: int) -> str:

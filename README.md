@@ -2,10 +2,11 @@
 
 When an AI agent ships a vulnerability, leaks a secret or follows a prompt injection, the question is not only *what* happened. It is **which decision caused it**: which human or agent chose what, on which assumption, and which later steps carried that choice forward without challenging it.
 
-AIIR ingests telemetry and transcripts from Claude-based agents, finds the decisions inside them, and runs an incident-response agent (Claude) that traces an incident back to its root-cause decisions and tells you how to fix the code *and* the agent process.
+AIIR ingests OpenTelemetry from any AI agent, plus Claude transcripts, finds the decisions inside them, and runs an incident-response agent (Claude) that traces an incident back to its root-cause decisions and tells you how to fix the code *and* the agent process.
 
 ```
- Claude API / Managed Agents ──OTLP traces──┐
+ Any agent (gen_ai.*) ─OTLP traces/logs──────┐
+ Claude API / Managed Agents ──OTLP traces──┤
  Claude Code / Agent SDK ─────OTLP logs/spans┤
  Claude Code transcripts (.jsonl) ──upload───┼─► normalise ─► detectors ─► decision extraction ─► IR agent ─► report
  claude.ai export (conversations.json) ──────┤     (events)     (symptoms)   (who chose what, why)   (Claude)
@@ -16,7 +17,7 @@ AIIR ingests telemetry and transcripts from Claude-based agents, finds the decis
 
 ## What it does
 
-* **Connects telemetry.** A per-project OTLP/HTTP endpoint that the Claude Console (API and Managed Agents tracing) and Claude Code can send to, plus uploads for session transcripts, claude.ai exports and OTLP files.
+* **Connects telemetry.** A per-project OTLP/HTTP endpoint that any OpenTelemetry exporter can send to, including the Claude Console (API and Managed Agents tracing) and Claude Code, plus uploads for session transcripts, claude.ai exports and OTLP files.
 * **Normalises everything** into one event model: prompts, agent messages, reasoning, tool calls and results, permission decisions, subagent hand-offs.
 * **Flags symptoms** with rule-based detectors: secrets in tool calls or output, prompt-injection pivots, risky commands, insecure code written by agents (SQL built from strings, auth removed, CSRF off, security tests disabled), and permission anomalies.
 * **Extracts decisions.** Claude reads each session and lists every decision: who made it, the rationale, the alternatives, the assumptions it rests on, the artifacts it shaped, and its risk. Multi-agent builds are followed across delegations, so one agent's assumption that became another agent's "fact" is visible.
@@ -86,6 +87,33 @@ CI runs these on Python 3.11 to 3.13, audits the locked dependencies, and builds
 
 Create a project in the UI and open **Connect**. It shows the project's endpoint and ingest token, and these steps filled in.
 
+**Any agent, with OpenTelemetry.** AIIR reads the OpenTelemetry [GenAI conventions](https://github.com/open-telemetry/semantic-conventions-genai) (`gen_ai.*`) on spans and log events, whichever model or framework sends them:
+
+```bash
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://<your-aiir-host>/otlp/<project-id>
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <ingest token>"
+```
+
+* Turn on message content in your instrumentation. It is off by default, and without it there are no decisions to find.
+* Set `gen_ai.conversation.id` or `session.id` to keep a conversation together. Otherwise each trace is its own session.
+* Events under a tool's own names are read by the fields they carry: a prompt, a tool name, a decision, an error. Any other event is kept when it belongs to a session. Per-chunk streaming events are skipped.
+* Send a conversation id from the first span. If it only arrives later, what came before stays in a session of its own. If a sub-agent's spans arrive before its caller's, its prompt is shown as human and marked `caller_not_seen`.
+
+Codex is one such tool. In `~/.codex/config.toml`:
+
+```toml
+[otel]
+log_user_prompt = true
+
+[otel.exporter."otlp-http"]
+endpoint = "https://<your-aiir-host>/otlp/<project-id>/v1/logs"
+protocol = "binary"
+
+[otel.exporter."otlp-http".headers]
+Authorization = "Bearer <ingest token>"
+```
+
 **Claude API and Managed Agents.** In the Claude Console, go to Settings → OpenTelemetry → Add destination → Custom (admin role needed):
 
 | Field | Value |
@@ -115,7 +143,7 @@ export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 OTEL_TRACES_EXPORTER=otlp OTEL_LOG_
 * Claude Code session transcripts: `~/.claude/projects/<project>/<session>.jsonl`. The richest source, including subagent hand-offs.
 * claude.ai chats: Settings → Privacy → Export data, then `conversations.json`. claude.ai has no telemetry feed, so the export is the only route.
 * OTLP trace or log files (JSON, JSON lines, or protobuf).
-* AIIR JSONL for any other framework: one event per line with `session`, `ts`, `kind`, `actor`, `agent`, `name`, `text`, `data`.
+* AIIR JSONL for agents without OpenTelemetry: one event per line with `session`, `ts`, `kind`, `actor`, `agent`, `name`, `text`, `data`.
 
 ## CLI
 

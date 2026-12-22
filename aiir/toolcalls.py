@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 WRITE_TOOLS = frozenset({"write", "edit", "multiedit", "create_file", "write_file", "str_replace_based_edit_tool", "str_replace_editor",
                          "apply_patch", "notebookedit"})
-SHELL_TOOLS = frozenset({"bash", "shell", "terminal", "run_command", "execute_command", "powershell"})
+SHELL_TOOLS = frozenset({"bash", "shell", "terminal", "run_command", "execute_command", "exec_command", "powershell"})
+
+
+# A patch names its files inside the patch text. The first one stands for the call.
+PATCHED_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
+
+
+def patch_text(args: Any) -> str:
+    if isinstance(args, dict):
+        args = args.get("input") or args.get("patch")
+    return args if isinstance(args, str) else ""
 
 
 def tool_name(ev: dict[str, Any]) -> str:
@@ -24,12 +35,16 @@ def file_path(ev: dict[str, Any]) -> str | None:
     path = data.get("file_path") if isinstance(data, dict) else None
     if not path and isinstance(args, dict):
         path = args.get("file_path") or args.get("path")
+    if not path and tool_name(ev) == "apply_patch" and (header := PATCHED_FILE.search(patch_text(args))):
+        path = header[1].strip()
     return str(path) if path else None
 
 
 def command(ev: dict[str, Any]) -> str | None:
     args = arguments(ev)
-    value = args.get("command") if isinstance(args, dict) else None
+    value = (args.get("command") or args.get("cmd")) if isinstance(args, dict) else None
+    if isinstance(value, list):
+        value = " ".join(str(part) for part in value)
     return str(value) if value else None
 
 

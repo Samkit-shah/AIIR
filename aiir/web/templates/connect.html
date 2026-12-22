@@ -6,7 +6,7 @@
 <div class="page-head">
   <div>
     <h1>Connect data</h1>
-    <p>Upload agent sessions after the fact, or stream telemetry from Claude as it happens. Everything lands in {{ project.name }}.</p>
+    <p>Upload agent sessions after the fact, or stream OpenTelemetry from any agent as it happens. Everything lands in {{ project.name }}.</p>
   </div>
 </div>
 
@@ -34,7 +34,7 @@
     <div><dt>Claude Code transcripts</dt><dd><code>~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>. The richest source: every prompt, agent message, subagent hand-off and tool call.</dd></div>
     <div><dt>claude.ai chats</dt><dd>Settings, Privacy, Export data, then upload <code>conversations.json</code>. claude.ai has no live telemetry, so the export is the only route.</dd></div>
     <div><dt>OTLP files</dt><dd>Trace or log exports as OTLP JSON, JSON lines from the collector file exporter, or protobuf.</dd></div>
-    <div><dt>Any other agent</dt><dd>AIIR JSONL, one event per line: <code>{"session","ts","kind","actor","agent","name","text","data"}</code></dd></div>
+    <div><dt>Any other agent</dt><dd>No OpenTelemetry? Use AIIR JSONL, one event per line: <code>{"session","ts","kind","actor","agent","name","text","data"}</code></dd></div>
   </dl>
 </form>
 
@@ -46,6 +46,27 @@
   <p class="hint">Anyone with this token can send data to this project, but can't read anything from it.</p>
   <form method="post" action="/p/{{ project.id }}/token" data-confirm="Replace this token? Everything that sends data with the current one stops working until you update it.">
     <button class="quiet" type="submit" style="padding:0">Replace token</button></form>
+</div>
+
+<h2 id="opentelemetry">Any agent, with OpenTelemetry</h2>
+<div class="panel panel-body">
+  <p style="margin-top:0">AIIR reads the OpenTelemetry <a href="https://github.com/open-telemetry/semantic-conventions-genai" target="_blank" rel="noopener">GenAI conventions</a> (<code>gen_ai.*</code>), so any framework or SDK instrumented that way works. Point its OTLP/HTTP exporter here:</p>
+  {% set standard %}export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT={{ base }}/otlp/{{ project.id }}
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer @TOKEN@"{% endset %}
+  <div class="secret" style="align-items:flex-start"><pre>{{ standard|replace('@TOKEN@', project.ingest_token|mask) }}</pre><button type="button" class="secondary" data-copy="{{ standard|replace('@TOKEN@', project.ingest_token) }}">Copy</button></div>
+  <p class="hint">Turn on message content in your instrumentation. It is off by default, and without prompts and tool arguments there are no decisions to find. Set <code>gen_ai.conversation.id</code> or <code>session.id</code> to keep a conversation together; otherwise each trace is its own session.</p>
+  <p>Tools that log events under their own names work too, when those events carry a prompt, a tool name or a decision. For Codex, add this to <code>~/.codex/config.toml</code>:</p>
+  {% set codex %}[otel]
+log_user_prompt = true
+
+[otel.exporter."otlp-http"]
+endpoint = "{{ base }}/otlp/{{ project.id }}/v1/logs"
+protocol = "binary"
+
+[otel.exporter."otlp-http".headers]
+Authorization = "Bearer @TOKEN@"{% endset %}
+  <div class="secret" style="align-items:flex-start"><pre>{{ codex|replace('@TOKEN@', project.ingest_token|mask) }}</pre><button type="button" class="secondary" data-copy="{{ codex|replace('@TOKEN@', project.ingest_token) }}">Copy</button></div>
 </div>
 
 <h2>Claude API and Managed Agents</h2>

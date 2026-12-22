@@ -1,7 +1,6 @@
 """Decode OTLP trace and log export requests (protobuf or JSON) into plain dicts.
 
-Claude Platform sends OTLP/HTTP protobuf. Claude Code can send http/protobuf or
-http/json. Both shapes are flattened here so the mappers never see protobuf.
+Senders use OTLP/HTTP with either protobuf or JSON. Both shapes are flattened here so the mappers never see protobuf.
 """
 
 from __future__ import annotations
@@ -154,7 +153,7 @@ def decode_traces(body: bytes, content_type: str | None = None, content_encoding
 
 
 def decode_logs(body: bytes, content_type: str | None = None, content_encoding: str | None = None) -> list[dict[str, Any]]:
-    """Return flat log-record dicts: time, body, attributes, resource, ids."""
+    """Return flat log-record dicts: event name, time, body, attributes, resource, ids."""
     raw, b64 = _to_dict(maybe_gunzip(body, content_encoding), content_type, ExportLogsServiceRequest)
     records: list[dict[str, Any]] = []
     for rl in raw.get("resourceLogs", []) or []:
@@ -164,6 +163,7 @@ def decode_logs(body: bytes, content_type: str | None = None, content_encoding: 
             for lr in sl.get("logRecords", []) or []:
                 records.append(
                     {
+                        "event_name": lr.get("eventName"),
                         "time": nanos_to_iso(lr.get("timeUnixNano")) or nanos_to_iso(lr.get("observedTimeUnixNano")),
                         "body": any_value(lr.get("body")),
                         "attributes": attrs(lr.get("attributes")),

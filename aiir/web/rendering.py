@@ -27,7 +27,8 @@ FINDING_LABELS = {"open": "Open", "acknowledged": "Acknowledged", "false_positiv
 RESPONSE_LABELS = {"open": "Open", "contained": "Contained", "resolved": "Resolved"}
 SOURCE_LABELS = {
     "claude_platform_otel": "Claude API", "claude_code_otel": "Claude Code live", "claude_code_transcript": "Claude Code transcript",
-    "claude_ai_export": "claude.ai export", "aiir_jsonl": "AIIR JSONL", "otlp_traces": "OTLP traces", "otlp_logs": "OTLP logs",
+    "claude_ai_export": "claude.ai export", "opentelemetry": "OpenTelemetry", "aiir_jsonl": "AIIR JSONL",
+    "otlp_traces": "OTLP traces", "otlp_logs": "OTLP logs",
     "otlp_jsonl": "OTLP JSONL",
 }
 

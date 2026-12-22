@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aiir"
 version = "0.2.0"
-description = "Decision-level incident response for AI agents, built on Claude OpenTelemetry and session transcripts"
+description = "Decision-level incident response for AI agents, built on OpenTelemetry and session transcripts"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
