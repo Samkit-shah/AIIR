@@ -208,3 +208,7 @@ Everything the agents wrote is treated as untrusted data: the investigator's pro
 * SQLite suits one node and moderate volume. Move to Postgres for heavy OTLP traffic.
 * The OTLP receiver keeps traces and logs; metrics are accepted and dropped.
 * Next: link agent-written files to Git commits and CVE/SAST findings, and user accounts.
+
+## Licence
+
+AIIR is released under the [MIT License](LICENSE). The bundled fonts, Instrument Sans and IBM Plex Mono, keep their own [SIL Open Font License](aiir/web/static/fonts).

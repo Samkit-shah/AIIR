@@ -2,6 +2,7 @@
 !aiir
 !pyproject.toml
 !README.md
+!LICENSE
 !requirements.lock
 **/__pycache__
 **/*.pyc
