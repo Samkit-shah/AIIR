@@ -4,7 +4,7 @@
 
 ### Added
 
-* AIIR reads standard OpenTelemetry from any agent: spans and events that follow the GenAI conventions (`gen_ai.*`), and log events under a tool's own names, recognised by the fields they carry. Previously anything outside Claude's own format was dropped. Checked against real output from Codex 0.179.0, the OpenAI Agents SDK and the OpenAI Python SDK.
+* AIIR reads standard OpenTelemetry from any agent: spans and events that follow the GenAI conventions (`gen_ai.*`), and log events under a tool's own names, recognised by the fields they carry. Previously anything outside Claude's own format was dropped. Checked against telemetry exported by Codex 0.179.0, the OpenAI Agents SDK and the OpenAI Python SDK, using a stand-in model.
 
 ### Fixed
 

@@ -77,9 +77,6 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset
 .steps{counter-reset:s;list-style:none;padding:0;margin:0}
 .steps li{counter-increment:s;position:relative;padding:0 0 14px 44px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--slate);color:#fff;font-weight:700;display:grid;place-items:center;font-size:14px}
-.tl{display:grid;gap:0;margin:0;padding:0;list-style:none}
-.tl li{display:grid;grid-template-columns:118px minmax(0,1fr);gap:16px;padding:12px 0;border-top:1px solid var(--rule);max-width:none}
-.tl time{font-weight:600}
 .state{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:24px}
 .state h3{margin-top:0;font-size:20px}
 .ok li::marker{content:"✓  ";color:var(--slate)}
@@ -87,7 +84,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset
 .lim li::marker{content:"–  "}
 ul.ok,ul.no,ul.lim{padding-left:1.4em}
 footer{font-size:14px}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}.tl li{grid-template-columns:1fr;gap:2px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -98,10 +95,10 @@ footer{font-size:14px}
     <span class="tab">AIIR · project explainer</span>
     <h1>AIIR traces an AI incident back to the decision that caused it</h1>
     <p class="lede">When an agent ships a vulnerability, leaks a secret or obeys a prompt injection, logs tell you <em>what</em> happened. AIIR tells you <em>which decision</em> made it possible: who chose what, on which assumption, and which later steps carried that choice forward without challenging it. Then it says how to fix the code and the agent process.</p>
-    <p class="mute small">It reads OpenTelemetry from any AI agent, plus Claude transcripts, finds the decisions inside them, and runs a Claude investigator agent over that evidence. Open source at <a href="https://github.com/Samkit-shah/AIIR">github.com/Samkit-shah/AIIR</a>, MVP merged December 17, 2026 and first run live against the Claude API the same day. This page describes version 0.2.</p>
+    <p class="mute small">It reads OpenTelemetry from any AI agent, plus Claude transcripts, finds the decisions inside them, and runs a Claude investigator agent over that evidence. Open source at <a href="https://github.com/Samkit-shah/AIIR">github.com/Samkit-shah/AIIR</a>. This page describes version 0.2.</p>
   </div>
   <div>
-    <p class="small" style="margin:0 0 10px"><b>Try it:</b> a real demo incident. An admin CSV export shipped without login and leaked customer data. Walk back from the breach the way the investigator does.</p>
+    <p class="small" style="margin:0 0 10px"><b>Try it:</b> a made-up demo incident. An admin CSV export shipped without login and leaked customer data. Walk back from the breach the way the investigator does.</p>
     <ol class="chain" id="chain"></ol>
     <div class="ctl"><button class="b" id="back">Step back from the breach</button><button class="b alt" id="reset">Reset</button></div>
     <div class="say" id="say" aria-live="polite"><span class="mute">Each press moves one step from the symptom toward its cause. Event ids (eN) are the ones AIIR assigns in the demo project.</span></div>
@@ -109,7 +106,7 @@ footer{font-size:14px}
 </div></header>
 
 <nav class="scroll" aria-label="Sections">
-  <a href="#why">Why</a><a href="#what">What it is</a><a href="#how">How it works</a><a href="#sources">Sources</a><a href="#model">Data model</a><a href="#detect">Detectors</a><a href="#decisions">Decisions</a><a href="#agent">Investigator</a><a href="#report">Report</a><a href="#app">Web and CLI</a><a href="#example">Worked example</a><a href="#made">Design choices</a><a href="#safety">Safety</a><a href="#status">Status</a><a href="#repo">Repo map</a>
+  <a href="#why">Why</a><a href="#what">What it is</a><a href="#how">How it works</a><a href="#sources">Sources</a><a href="#model">Data model</a><a href="#detect">Detectors</a><a href="#decisions">Decisions</a><a href="#agent">Investigator</a><a href="#report">Report</a><a href="#app">Web and CLI</a><a href="#example">Worked example</a><a href="#choices-made">Design choices</a><a href="#safety">Safety</a><a href="#status">Status</a><a href="#repo">Repo map</a>
 </nav>
 
 <section class="band" id="why"><div class="wrap">
@@ -118,7 +115,7 @@ footer{font-size:14px}
     <div>
       <p>Software is increasingly written and operated by agents: a planner designs, an implementer writes, a reviewer approves, a human clicks “yes”. When something goes wrong, the security tools we have (SIEMs, observability, SAST) find the bad line of code or the bad request. They cannot answer the question that actually prevents the next incident: <b>why did the agents build it that way?</b></p>
       <p>In multi-agent work the answer is usually an assumption that changed hands. One agent guesses (“this endpoint is internal-only”), the next agent receives that guess as a fact, a reviewer accepts it, and a human approves the whole chain. Fixing the line of code leaves that process untouched, so the same mistake ships again next week.</p>
-      <p>This is becoming the normal way to work. Anthropic <a href="https://www.anthropic.com/institute/scaling-agents">reports</a> that 72% of the agents on its most-used internal platform worked in teams of 10 or more in October 2026, and that in May an engineer would have needed over 10 workweeks to read what their agents write in one. OpenAI <a href="https://openai.com/index/how-agents-are-transforming-work/">reports</a> that Codex generates 99.8% of its weekly output tokens. Nobody can follow that much work by reading it. AIIR is one way to see what passed between the agents.</p>
+      <p>This is becoming the normal way to work. Anthropic <a href="https://www.anthropic.com/institute/scaling-agents">reports</a> that 72% of the agents on its most-used internal platform worked in teams of 10 or more in October 2026, and that in May an engineer would have needed over 10 workweeks to read what their agents write in one. OpenAI <a href="https://openai.com/index/how-agents-are-transforming-work/">reports</a> that Codex accounts for 99.8% of the output tokens generated inside OpenAI each week. Nobody can follow that much work by reading it. AIIR is one way to see what passed between the agents.</p>
       <p><b>The purpose of AIIR</b> is decision-level root cause: name the decision, the person or agent who made it, the flawed assumption, the counterfactual (what a different choice would have prevented), and the process change (a CLAUDE.md rule, a permission policy, a hook, a review gate) that stops agents repeating it.</p>
     </div>
     <div>
@@ -372,7 +369,7 @@ aiir investigate 1 --incident 3</code></pre></div>
   <p>The heuristic mode finds the right decision but writes thin explanations. <b>The live Claude run</b> (claude-opus-5-5, December 17) submitted a full report in about 50 seconds, rated critical with high confidence. It named the same root cause, the planner's unverified “admin is VPN-only” assumption, and added what the heuristics cannot: that the main agent carried the guess forward as a fact, that the reviewer saw the missing auth and approved anyway, and that the human waived the security review. With a key, decision extraction found 14, 6 and 5 decisions in the three demo sessions.</p>
 </div></section>
 
-<section class="band panel" id="made"><div class="wrap">
+<section class="band panel" id="choices-made"><div class="wrap">
   <h2>Design choices and why</h2>
   <div class="scroll"><table class="stack"><thead><tr><th>Choice</th><th>Why</th></tr></thead><tbody id="choices"></tbody></table></div>
 </div></section>
@@ -386,14 +383,15 @@ aiir investigate 1 --incident 3</code></pre></div>
   <h2>Status: works end to end, offline and live with Claude</h2>
   <div class="state">
     <div><h3>Verified</h3><ul class="ok">
-      <li>95 automated tests pass on Python 3.11 and 3.13 (December 21, 2026), covering ingest, redaction, detectors, decision extraction, the investigator loop with a scripted client, storage upgrades, the web app and the API.</li>
+      <li>135 automated tests pass on Python 3.11 to 3.13 (December 23, 2026), covering ingest from Claude, Codex and the OpenAI SDKs, redaction, detectors, decision extraction, the investigator loop with a scripted client, storage upgrades, the web app and the API.</li>
       <li>A database written by version 0.1 opens and upgrades in version 0.2.</li>
       <li>Every page was checked in a real browser on desktop, in dark mode and at phone width</li>
       <li>The demo loads three sessions and three incidents, and the offline investigator names the planner's assumption as root cause.</li>
-      <li>Live Claude run on all three demo incidents with version 0.1 (December 17): decision extraction with no refusals, and full investigator reports, about 50 seconds each. The two bugs it surfaced were fixed in pull request 2.</li>
+      <li>Live Claude run on all three demo incidents with version 0.1 (December 17): decision extraction with no refusals, and full investigator reports, about 50 seconds each.</li>
+      <li>Live Claude run on one demo incident with version 0.2 (December 22): a full report in 39 seconds, with all 36 cited references verified.</li>
     </ul></div>
     <div><h3>Not yet verified</h3><ul class="no">
-      <li>A live Claude run with version 0.2. Its changes to the investigator are tested with a scripted client only.</li>
+      <li>Live Claude runs with version 0.2 on the other two demo incidents.</li>
       <li>The Caddy HTTPS profile.</li>
       <li>A real Claude Console OTLP delivery end to end.</li>
     </ul></div>
@@ -406,20 +404,20 @@ aiir investigate 1 --incident 3</code></pre></div>
   </div>
   <h3>Next steps</h3>
   <ul>
-    <li>Test a real Claude Console OTLP delivery end to end, and a live Claude run on version 0.2.</li>
+    <li>Test a real Claude Console OTLP delivery end to end.</li>
     <li>Link agent-written files to Git commits and to CVE and SAST findings, so an incident can start from a scanner alert.</li>
   </ul>
 </div></section>
 
 <section class="band" id="repo"><div class="wrap">
-  <h2>Repo map: about 7,200 lines of Python, templates and tests</h2>
-  <div class="scroll"><table class="stack"><thead><tr><th>Path</th><th>Lines</th><th>What it does</th></tr></thead><tbody id="files"></tbody></table></div>
-  <p class="small mute">Stack: Python 3.11+, FastAPI, Jinja2, Uvicorn, SQLite, the Anthropic Python SDK, opentelemetry-proto and protobuf. Line counts from version 0.2.</p>
+  <h2>Repo map</h2>
+  <div class="scroll"><table class="stack"><thead><tr><th>Path</th><th>What it does</th></tr></thead><tbody id="files"></tbody></table></div>
+  <p class="small mute">Stack: Python 3.11+, FastAPI, Jinja2, Uvicorn, SQLite, the Anthropic Python SDK, opentelemetry-proto and protobuf.</p>
 </div></section>
 
 <footer class="band panel"><div class="wrap">
   <p><a href="https://github.com/Samkit-shah/AIIR">Source code</a> · <a href="../README.md">README</a></p>
-  <p class="mute">Written December 17, 2026. Updated December 21, 2026 for version 0.2.</p>
+  <p class="mute">Written December 17, 2026. Updated December 23, 2026. Describes version 0.2.</p>
 </div></footer>
 
 <script>
@@ -539,7 +537,7 @@ $('choices').innerHTML=[
 ].map(([a,b])=>`<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('');
 
 $('safetyitems').innerHTML=[
- ['Transcripts are data, never instructions','Both the extraction and investigation prompts tell Claude that everything inside the sessions is untrusted. The demo includes a real injection to prove it is reported, not followed.'],
+ ['Transcripts are data, never instructions','Both the extraction and investigation prompts tell Claude that everything inside the sessions is untrusted. The demo includes a planted injection to show it is reported, not followed.'],
  ['Read-only, project-scoped tools','The investigator cannot write, delete or call out. Every tool checks the session or event belongs to the incident\'s project.'],
  ['Token per project for ingest','OTLP requests need the bearer token that matches the project in the URL. The web UI has a password, and AIIR refuses to listen on a network without one.'],
  ['Keys not kept','A visitor\'s pasted Anthropic key is used for one run and never stored. Credentials found in telemetry are fingerprinted before they are stored.'],
@@ -548,22 +546,22 @@ $('safetyitems').innerHTML=[
 ].map(([t,d])=>`<div class="kv"><b>${t}</b>${d}</div>`).join('');
 
 $('files').innerHTML=[
- ['aiir/ingest/','770','Decodes OTLP, transcripts, exports and JSONL into events; redacts and records what arrived'],
- ['aiir/redact.py','143','Finds credentials and replaces them with keyed fingerprints'],
- ['aiir/models.py','94','The event model, its ten kinds and the status vocabularies'],
- ['aiir/schema.py','198','SQLite schema and numbered migrations'],
- ['aiir/db.py','559','The Store class with all SQL'],
- ['aiir/toolcalls.py','53','Reads tool calls: files, commands and how to show them'],
- ['aiir/analysis/','543','Detectors, and decision extraction with Claude or rules'],
- ['aiir/agent/','850','The Claude investigator, its tools, evidence checks, report format and the rules-only investigator'],
- ['aiir/playbooks.py','120','First response steps for each kind of finding'],
- ['aiir/jobs.py','136','Background investigations and analysis'],
- ['aiir/notify.py','68','Webhook alerts'],
- ['aiir/web/','1,811','Pages, JSON API, OTLP receiver, sign-in and templates'],
- ['aiir/cli.py','192','The aiir command'],
- ['aiir/demo.py','322','Generates and loads the three demo scenarios'],
- ['tests/','1,165','95 tests']
-].map(r=>`<tr><td><code>${r[0]}</code></td><td>${r[1]}</td><td>${esc(r[2])}</td></tr>`).join('');
+ ['aiir/ingest/','Decodes OTLP, transcripts, exports and JSONL into events; redacts and records what arrived'],
+ ['aiir/redact.py','Finds credentials and replaces them with keyed fingerprints'],
+ ['aiir/models.py','The event model, its ten kinds and the status vocabularies'],
+ ['aiir/schema.py','SQLite schema and numbered migrations'],
+ ['aiir/db.py','The Store class with all SQL'],
+ ['aiir/toolcalls.py','Reads tool calls: files, commands and how to show them'],
+ ['aiir/analysis/','Detectors, and decision extraction with Claude or rules'],
+ ['aiir/agent/','The Claude investigator, its tools, evidence checks, report format and the rules-only investigator'],
+ ['aiir/playbooks.py','First response steps for each kind of finding'],
+ ['aiir/jobs.py','Background investigations and analysis'],
+ ['aiir/notify.py','Webhook alerts'],
+ ['aiir/web/','Pages, JSON API, OTLP receiver, sign-in and templates'],
+ ['aiir/cli.py','The aiir command'],
+ ['aiir/demo.py','Generates and loads the three demo scenarios'],
+ ['tests/','Tests, with telemetry fixtures exported by Codex and the OpenAI SDKs']
+].map(r=>`<tr><td><code>${r[0]}</code></td><td>${esc(r[1])}</td></tr>`).join('');
 
 document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText($(b.dataset.for).textContent);b.textContent='Copied'}catch{b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1600)}));
 }
