@@ -98,7 +98,7 @@ footer{font-size:14px}
     <span class="tab">AIIR · project explainer</span>
     <h1>AIIR traces an AI incident back to the decision that caused it</h1>
     <p class="lede">When an agent ships a vulnerability, leaks a secret or obeys a prompt injection, logs tell you <em>what</em> happened. AIIR tells you <em>which decision</em> made it possible: who chose what, on which assumption, and which later steps carried that choice forward without challenging it. Then it says how to fix the code and the agent process.</p>
-    <p class="mute small">It reads Claude's OpenTelemetry export, Claude Code telemetry and transcripts, finds the decisions inside them, and runs a Claude investigator agent over that evidence. Open source at <a href="https://github.com/Samkit-shah/AIIR">github.com/Samkit-shah/AIIR</a>, MVP merged December 17, 2026 and first run live against the Claude API the same day. This page describes version 0.2.</p>
+    <p class="mute small">It reads OpenTelemetry from any AI agent, plus Claude transcripts, finds the decisions inside them, and runs a Claude investigator agent over that evidence. Open source at <a href="https://github.com/Samkit-shah/AIIR">github.com/Samkit-shah/AIIR</a>, MVP merged December 17, 2026 and first run live against the Claude API the same day. This page describes version 0.2.</p>
   </div>
   <div>
     <p class="small" style="margin:0 0 10px"><b>Try it:</b> a real demo incident. An admin CSV export shipped without login and leaked customer data. Walk back from the breach the way the investigator does.</p>
@@ -118,6 +118,7 @@ footer{font-size:14px}
     <div>
       <p>Software is increasingly written and operated by agents: a planner designs, an implementer writes, a reviewer approves, a human clicks “yes”. When something goes wrong, the security tools we have (SIEMs, observability, SAST) find the bad line of code or the bad request. They cannot answer the question that actually prevents the next incident: <b>why did the agents build it that way?</b></p>
       <p>In multi-agent work the answer is usually an assumption that changed hands. One agent guesses (“this endpoint is internal-only”), the next agent receives that guess as a fact, a reviewer accepts it, and a human approves the whole chain. Fixing the line of code leaves that process untouched, so the same mistake ships again next week.</p>
+      <p>This is becoming the normal way to work. Anthropic <a href="https://www.anthropic.com/institute/scaling-agents">reports</a> that 72% of the agents on its most-used internal platform worked in teams of 10 or more in October 2026, and that in May an engineer would have needed over 10 workweeks to read what their agents write in one. OpenAI <a href="https://openai.com/index/how-agents-are-transforming-work/">reports</a> that Codex generates 99.8% of its weekly output tokens. Nobody can follow that much work by reading it. AIIR is one way to see what passed between the agents.</p>
       <p><b>The purpose of AIIR</b> is decision-level root cause: name the decision, the person or agent who made it, the flawed assumption, the counterfactual (what a different choice would have prevented), and the process change (a CLAUDE.md rule, a permission policy, a hook, a review gate) that stops agents repeating it.</p>
     </div>
     <div>

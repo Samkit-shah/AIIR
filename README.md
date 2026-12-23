@@ -2,6 +2,8 @@
 
 When an AI agent ships a vulnerability, leaks a secret or follows a prompt injection, the question is not only *what* happened. It is **which decision caused it**: which human or agent chose what, on which assumption, and which later steps carried that choice forward without challenging it.
 
+That question gets harder as agents work in teams. Anthropic [reports](https://www.anthropic.com/institute/scaling-agents) that 72% of the agents on its most-used internal platform worked in teams of 10 or more in October 2026, and that in May an engineer would have needed over 10 workweeks to read what their agents write in one. OpenAI [reports](https://openai.com/index/how-agents-are-transforming-work/) that Codex generates 99.8% of its weekly output tokens. Nobody can follow that much work by reading it. AIIR is one way to see what passed between the agents: it follows each decision and assumption from one agent to the next, so you can find where a guess became a fact.
+
 AIIR ingests OpenTelemetry from any AI agent, plus Claude transcripts, finds the decisions inside them, and runs an incident-response agent (Claude) that traces an incident back to its root-cause decisions and tells you how to fix the code *and* the agent process.
 
 ```
